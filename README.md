@@ -10,7 +10,7 @@ a fresh checkout and publishes an AnyKernel3 ZIP.
 | Group | Implementation |
 |---|---|
 | KernelSU-Next | `pershoot/KernelSU-Next` `dev-susfs` @ `e726c598` — the SUSFS-capable fork used by WildKernels; linked into `drivers/kernelsu` |
-| SUSFS4KSU | `simonpunk/susfs4ksu` @ `c1d1da42b74771944207ec45aaceff9c57e84985` on `gki-android13-5.15` + pershoot's two `fs/susfs.c` fixes; 5.15 `i_user_ns`/credential-helper/fanotify compat. Declares `CONFIG_KSU_SUSFS*` and builds `SUSFS_VERSION v2.4.0`. The standalone `xx_maps_sus_kernel.patch` is intentionally not applied. |
+| SUSFS4KSU | `simonpunk/susfs4ksu` @ `3bd8b4511c580bd4f956e301cc8841a7324202be` on `gki-android13-5.15` + pershoot's two `fs/susfs.c` fixes; 5.15 `i_user_ns`/credential-helper/fanotify compat. Declares `CONFIG_KSU_SUSFS*` and builds `SUSFS_VERSION v2.4.0`. The standalone `xx_maps_sus_kernel.patch` is intentionally not applied. |
 | NoMount | `maxsteeel/nomount` @ `c803cbf0`; `fs/nomount` symlink + `CONFIG_NOMOUNT=y` |
 | Mountify | userspace companion (not kernel-side; install the module on device) |
 | Baseband Guard | `vc-teahouse/Baseband-guard` @ `48d9fde`; LSM enabled with `baseband_guard` in `CONFIG_LSM` |
