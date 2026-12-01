@@ -2,6 +2,10 @@
 # Build .config: gki_defconfig + vermeer vendor fragment + feature fragments.
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=feature-flags.sh
+. "$SCRIPT_DIR/feature-flags.sh"
+
 KERNEL_ROOT=""
 OUT_DIR=""
 ADDITIONS=""
@@ -32,6 +36,9 @@ fi
 VENDOR_CONFIG="$KERNEL_ROOT/arch/arm64/configs/vendor/vermeer_GKI.config"
 [ -f "$VENDOR_CONFIG" ] || { echo "missing $VENDOR_CONFIG" >&2; exit 1; }
 
+echo "[*] selected features:"
+feature_summary | while IFS= read -r line; do echo "    $line"; done
+
 MAKE_ARGS=( -C "$KERNEL_ROOT" O="$OUT_DIR" ARCH=arm64 LLVM=1 CC=clang )
 
 echo "[*] generating gki_defconfig"
@@ -40,10 +47,15 @@ make "${MAKE_ARGS[@]}" gki_defconfig
 FRAGMENTS=(
   "$VENDOR_CONFIG"
   "$ADDITIONS/config/features.fragment"
-  "$ADDITIONS/config/networking.fragment"
-  "$ADDITIONS/config/cifs.fragment"
-  "$ADDITIONS/config/droidspaces.fragment"
 )
+if [ "$FEATURE_BBG" = yes ]; then         FRAGMENTS+=( "$ADDITIONS/config/bbg.fragment" );         fi
+if [ "$FEATURE_BBR" = yes ]; then         FRAGMENTS+=( "$ADDITIONS/config/bbr.fragment" );         fi
+if [ "$FEATURE_BPF_BTF" = yes ]; then     FRAGMENTS+=( "$ADDITIONS/config/bpf.fragment" );         fi
+if [ "$FEATURE_NOMOUNT" = yes ]; then     FRAGMENTS+=( "$ADDITIONS/config/nomount.fragment" );     fi
+if [ "$FEATURE_NTSYNC" = yes ]; then      FRAGMENTS+=( "$ADDITIONS/config/ntsync.fragment" );      fi
+if [ "$FEATURE_NETWORKING" = yes ]; then  FRAGMENTS+=( "$ADDITIONS/config/networking.fragment" );  fi
+if [ "$FEATURE_CIFS" = yes ]; then        FRAGMENTS+=( "$ADDITIONS/config/cifs.fragment" );        fi
+if [ "$FEATURE_DROIDSPACES" = yes ]; then FRAGMENTS+=( "$ADDITIONS/config/droidspaces.fragment" ); fi
 if [ -s "$WORKSPACE/fuse-bpf.fragment" ]; then
   FRAGMENTS+=( "$WORKSPACE/fuse-bpf.fragment" )
 fi
@@ -60,19 +72,30 @@ echo "[*] resolving dependencies with olddefconfig"
 make "${MAKE_ARGS[@]}" olddefconfig
 
 echo "[*] key config checks"
-if ! grep -qx 'CONFIG_KSU=y' "$OUT_DIR/.config"; then
-  echo "--- KSU diagnostics ---" >&2
-  grep -n 'CONFIG_KSU' "$OUT_DIR/.config" || true
-  grep -n 'CONFIG_KPROBES\|CONFIG_EXT4_FS' "$OUT_DIR/.config" || true
-  grep -n 'kernelsu' "$KERNEL_ROOT/drivers/Kconfig" || true
-  ls -ld "$KERNEL_ROOT/drivers/kernelsu" || true
-  readlink -f "$KERNEL_ROOT/drivers/kernelsu" || true
-  ls -l "$KERNEL_ROOT/drivers/kernelsu/Kconfig" || true
-  grep -n 'config KSU' "$KERNEL_ROOT/drivers/kernelsu/Kconfig" || true
+CHECKS=( CONFIG_TMPFS_XATTR=y )
+
+if [ "$FEATURE_KSU_SUSFS" = yes ]; then
+  if ! grep -qx 'CONFIG_KSU=y' "$OUT_DIR/.config"; then
+    echo "--- KSU diagnostics ---" >&2
+    grep -n 'CONFIG_KSU' "$OUT_DIR/.config" || true
+    grep -n 'CONFIG_KPROBES\|CONFIG_EXT4_FS' "$OUT_DIR/.config" || true
+    grep -n 'kernelsu' "$KERNEL_ROOT/drivers/Kconfig" || true
+    ls -ld "$KERNEL_ROOT/drivers/kernelsu" || true
+    readlink -f "$KERNEL_ROOT/drivers/kernelsu" || true
+    ls -l "$KERNEL_ROOT/drivers/kernelsu/Kconfig" || true
+    grep -n 'config KSU' "$KERNEL_ROOT/drivers/kernelsu/Kconfig" || true
+  fi
+  CHECKS+=( CONFIG_KSU=y CONFIG_KSU_SUSFS=y )
 fi
-for opt in CONFIG_KSU=y CONFIG_BBG=y CONFIG_NOMOUNT=y \
-           CONFIG_TCP_CONG_BBR3=y CONFIG_NTSYNC=y CONFIG_WIREGUARD=y \
-           CONFIG_CIFS=y CONFIG_TMPFS_XATTR=y CONFIG_DEBUG_INFO_BTF=y; do
+if [ "$FEATURE_BBG" = yes ]; then     CHECKS+=( CONFIG_BBG=y );     fi
+if [ "$FEATURE_NOMOUNT" = yes ]; then CHECKS+=( CONFIG_NOMOUNT=y ); fi
+if [ "$FEATURE_BBR" = yes ]; then     CHECKS+=( CONFIG_TCP_CONG_BBR3=y ); fi
+if [ "$FEATURE_NTSYNC" = yes ]; then  CHECKS+=( CONFIG_NTSYNC=y ); fi
+if [ "$FEATURE_NETWORKING" = yes ]; then CHECKS+=( CONFIG_WIREGUARD=y ); fi
+if [ "$FEATURE_CIFS" = yes ]; then    CHECKS+=( CONFIG_CIFS=y ); fi
+if [ "$FEATURE_BPF_BTF" = yes ]; then CHECKS+=( CONFIG_DEBUG_INFO_BTF=y ); fi
+
+for opt in "${CHECKS[@]}"; do
   grep -qx "$opt" "$OUT_DIR/.config" || { echo "missing $opt in .config" >&2; exit 1; }
 done
 echo "[+] .config ready at $OUT_DIR/.config"

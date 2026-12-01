@@ -8,14 +8,13 @@
 # but patch application itself expects a fresh checkout.
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=feature-flags.sh
+. "$SCRIPT_DIR/feature-flags.sh"
+
 KERNEL_ROOT=""
 ADDITIONS=""
 WORKSPACE=""
-APPLY_PERFORMANCE="${APPLY_PERFORMANCE:-yes}"
-case "$APPLY_PERFORMANCE" in
-  true|TRUE|True|yes|YES|Yes|1) APPLY_PERFORMANCE=yes ;;
-  *) APPLY_PERFORMANCE=no ;;
-esac
 
 # Upstream pins used by the proven 5.15 recipes.
 # WildKernels builds SUSFS-enabled "next" kernels from pershoot's dev-susfs
@@ -82,6 +81,9 @@ ADDITIONS="$(cd "$ADDITIONS" && pwd)"
 mkdir -p "$WORKSPACE"
 
 [ -f "$KERNEL_ROOT/Makefile" ] || die "no kernel Makefile at $KERNEL_ROOT"
+
+log "selected features:"
+feature_summary | while IFS= read -r line; do log "  $line"; done
 
 # Detect and record the kernel sublevel (the patch set is 5.15-specific).
 MAJ=$(awk '/^VERSION =/ {print $3; exit}' "$KERNEL_ROOT/Makefile")
@@ -154,16 +156,30 @@ apply_patch() {
 MANIFEST="$ADDITIONS/patches/manifest.tsv"
 [ -f "$MANIFEST" ] || die "missing $MANIFEST"
 
-while IFS=$'\t' read -r name rel strip fuzz required note; do
+while IFS=$'\t' read -r name rel strip fuzz required note group; do
   case "${name:-}" in ''|\#*) continue ;; esac
   [ -z "${rel:-}" ] && continue
-  if [ "$APPLY_PERFORMANCE" != yes ] && [ "${required:-}" = no ]; then
-    warn "skipping optional patch $name (APPLY_PERFORMANCE=$APPLY_PERFORMANCE)"
+  group="${group:-core}"
+
+  enabled="yes"
+  case "$group" in
+    bbr)         enabled="$FEATURE_BBR" ;;
+    ntsync)      enabled="$FEATURE_NTSYNC" ;;
+    droidspaces) enabled="$FEATURE_DROIDSPACES" ;;
+    performance) enabled="$FEATURE_PERFORMANCE" ;;
+  esac
+  if [ "$enabled" != yes ]; then
+    warn "skipping patch $name (feature group '$group' disabled)"
+    continue
+  fi
+  if [ "${required:-}" = no ] && [ "$FEATURE_PERFORMANCE" != yes ]; then
+    warn "skipping optional patch $name (performance patches disabled)"
     continue
   fi
   apply_patch "$name" "$ADDITIONS/patches/$rel" "${strip:-1}" "${fuzz:-3}" "${required:-yes}"
 done < "$MANIFEST"
 
+if [ "$FEATURE_KSU_SUSFS" = yes ]; then
 # ---------------------------------------------------------------------------
 # 2. KernelSU-Next.
 # ---------------------------------------------------------------------------
@@ -237,7 +253,11 @@ done
 [ -f "$ADDITIONS/scripts/compat/susfs_fdinfo_fanotify_arity.py" ] || \
   die "missing compat helper susfs_fdinfo_fanotify_arity.py"
 python3 "$ADDITIONS/scripts/compat/susfs_fdinfo_fanotify_arity.py" "$KERNEL_ROOT"
+else
+  warn "skipping KernelSU-Next + SUSFS integration (FEATURE_KSU_SUSFS=$FEATURE_KSU_SUSFS)"
+fi
 
+if [ "$FEATURE_NOMOUNT" = yes ]; then
 # ---------------------------------------------------------------------------
 # 4. NoMount.
 # ---------------------------------------------------------------------------
@@ -248,7 +268,11 @@ ln -sfn "$(realpath --relative-to="$KERNEL_ROOT/fs" "$NOMOUNT_DIR/kernel/src")" 
 grep -q 'obj-$(CONFIG_NOMOUNT) += nomount/' "$KERNEL_ROOT/fs/Makefile" || \
   printf '\nobj-$(CONFIG_NOMOUNT) += nomount/\n' >> "$KERNEL_ROOT/fs/Makefile"
 source_before_last_endmenu "$KERNEL_ROOT/fs/Kconfig" 'source "fs/nomount/Kconfig"'
+else
+  warn "skipping NoMount integration (FEATURE_NOMOUNT=$FEATURE_NOMOUNT)"
+fi
 
+if [ "$FEATURE_BBG" = yes ]; then
 # ---------------------------------------------------------------------------
 # 5. Baseband Guard (BBG) LSM.
 # ---------------------------------------------------------------------------
@@ -264,12 +288,17 @@ if grep -q '^config LSM$' "$KERNEL_ROOT/security/Kconfig" && \
   sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' \
     "$KERNEL_ROOT/security/Kconfig"
 fi
+else
+  warn "skipping Baseband Guard integration (FEATURE_BBG=$FEATURE_BBG)"
+fi
 
 # ---------------------------------------------------------------------------
 # 6. Optional config additions and final reject scan.
 # ---------------------------------------------------------------------------
 : > "$WORKSPACE/fuse-bpf.fragment"
-if grep -qs '^config FUSE_BPF' "$KERNEL_ROOT/fs/fuse/Kconfig"; then
+if [ "$FEATURE_BPF_BTF" != yes ]; then
+  warn "skipping FUSE-BPF fragment (FEATURE_BPF_BTF=$FEATURE_BPF_BTF)"
+elif grep -qs '^config FUSE_BPF' "$KERNEL_ROOT/fs/fuse/Kconfig"; then
   echo 'CONFIG_FUSE_BPF=y' > "$WORKSPACE/fuse-bpf.fragment"
   log "CONFIG_FUSE_BPF is declared; enabling it"
 else

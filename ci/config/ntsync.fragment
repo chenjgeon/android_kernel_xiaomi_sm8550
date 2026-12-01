@@ -1,0 +1,2 @@
+# NTSync driver.
+CONFIG_NTSYNC=y

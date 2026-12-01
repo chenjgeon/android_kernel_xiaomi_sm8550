@@ -1,0 +1,5 @@
+# Baseband Guard LSM.
+CONFIG_BBG=y
+CONFIG_SECURITY=y
+CONFIG_SECURITYFS=y
+CONFIG_LSM="landlock,yama,selinux,baseband_guard,integrity"

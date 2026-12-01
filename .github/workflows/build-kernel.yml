@@ -7,15 +7,60 @@ on:
         description: 'Optional release tag (default: vermeer-<run number>)'
         required: false
         default: ''
-      apply_performance:
-        description: 'Apply the optional performance patch set'
-        type: boolean
-        required: false
-        default: true
       susfs_commit:
         description: 'Override SUSFS commit pin (blank = use repository pin)'
         required: false
         default: ''
+      enable_kernelsu_susfs:
+        description: 'KernelSU-Next + SUSFS (root and hiding)'
+        type: boolean
+        required: false
+        default: true
+      enable_nomount:
+        description: 'NoMount kernel integration'
+        type: boolean
+        required: false
+        default: true
+      enable_baseband_guard:
+        description: 'Baseband Guard LSM'
+        type: boolean
+        required: false
+        default: true
+      enable_bbr:
+        description: 'BBR / BBRv3 TCP congestion control'
+        type: boolean
+        required: false
+        default: true
+      enable_bpf_btf:
+        description: 'BPF / BTF / eBPF observability stack'
+        type: boolean
+        required: false
+        default: true
+      enable_ntsync:
+        description: 'NTSync driver'
+        type: boolean
+        required: false
+        default: true
+      enable_cifs:
+        description: 'CIFS / SMB kernel filesystem'
+        type: boolean
+        required: false
+        default: true
+      enable_droidspaces:
+        description: 'DroidSpaces kernel-side support'
+        type: boolean
+        required: false
+        default: true
+      enable_networking:
+        description: 'Networking extras (WireGuard, ipset, FQ/FQ_CoDel/CAKE)'
+        type: boolean
+        required: false
+        default: true
+      apply_performance:
+        description: 'Apply optional performance patch stack (off = match verified build)'
+        type: boolean
+        required: false
+        default: false
   push:
     tags:
       - 'v*'
@@ -35,8 +80,17 @@ env:
   CI_DIR: ${{ github.workspace }}/kernel/ci
   OUT_DIR: ${{ github.workspace }}/out
   TOOLCHAIN_DIR: ${{ github.workspace }}/toolchain
-  APPLY_PERFORMANCE: ${{ github.event.inputs.apply_performance || 'true' }}
   SUSFS_COMMIT: ${{ github.event.inputs.susfs_commit || '' }}
+  APPLY_PERFORMANCE: ${{ github.event.inputs.apply_performance || 'false' }}
+  FEATURE_KSU_SUSFS: ${{ github.event.inputs.enable_kernelsu_susfs || 'true' }}
+  FEATURE_NOMOUNT: ${{ github.event.inputs.enable_nomount || 'true' }}
+  FEATURE_BBG: ${{ github.event.inputs.enable_baseband_guard || 'true' }}
+  FEATURE_BBR: ${{ github.event.inputs.enable_bbr || 'true' }}
+  FEATURE_BPF_BTF: ${{ github.event.inputs.enable_bpf_btf || 'true' }}
+  FEATURE_NTSYNC: ${{ github.event.inputs.enable_ntsync || 'true' }}
+  FEATURE_CIFS: ${{ github.event.inputs.enable_cifs || 'true' }}
+  FEATURE_DROIDSPACES: ${{ github.event.inputs.enable_droidspaces || 'true' }}
+  FEATURE_NETWORKING: ${{ github.event.inputs.enable_networking || 'true' }}
 
 jobs:
   build:
@@ -49,6 +103,32 @@ jobs:
         with:
           path: kernel
           fetch-depth: 1
+
+      - name: Resolve feature selection
+        id: features
+        run: |
+          set -euo pipefail
+          . "$CI_DIR/scripts/feature-flags.sh"
+          feature_summary
+          {
+            echo "### Selected build features"
+            echo '```'
+            feature_summary
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          python3 - "$GITHUB_WORKSPACE/features.json" <<'PY'
+          import json, os, sys
+          keys = [
+              "FEATURE_KSU_SUSFS", "FEATURE_NOMOUNT", "FEATURE_BBG",
+              "FEATURE_BBR", "FEATURE_BPF_BTF", "FEATURE_NTSYNC",
+              "FEATURE_CIFS", "FEATURE_DROIDSPACES", "FEATURE_NETWORKING",
+              "FEATURE_PERFORMANCE",
+          ]
+          data = {k: os.environ.get(k) == "yes" for k in keys}
+          with open(sys.argv[1], "w", encoding="utf-8") as f:
+              json.dump(data, f, indent=2)
+              f.write("\n")
+          PY
 
       - name: Check SUSFS update availability
         id: susfs-check
@@ -103,6 +183,7 @@ jobs:
           "$CLANG_BIN/clang" --version | head -n 1
 
       - name: Build pahole 1.31 for BTF generation
+        if: env.FEATURE_BPF_BTF != 'false'
         run: |
           set -euo pipefail
           git clone --depth 1 --branch v1.31 https://github.com/acmel/dwarves.git "$RUNNER_TEMP/dwarves"
@@ -153,6 +234,7 @@ jobs:
 
           # Extra, non-flashable artifacts for debugging / module-heavy setups.
           cp "$IMG" "$STAGE/Image.gz"
+          cp "$GITHUB_WORKSPACE/features.json" "$STAGE/features.json"
           [ -f "$OUT_DIR/System.map" ] && cp "$OUT_DIR/System.map" "$STAGE/System.map"
           [ -f "$OUT_DIR/.config" ] && cp "$OUT_DIR/.config" "$STAGE/defconfig"
           if [ -d "$OUT_DIR/arch/arm64/boot/dts/qcom" ]; then

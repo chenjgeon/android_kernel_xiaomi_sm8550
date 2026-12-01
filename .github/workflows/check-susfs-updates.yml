@@ -172,7 +172,7 @@ jobs:
             --ref "$BASE_BRANCH" \
             -f "release_tag=vermeer-susfs-${LATEST_SHA:0:12}" \
             -f "susfs_commit=${LATEST_SHA}" \
-            -f "apply_performance=true"
+            -f "apply_performance=false"
 
       - name: Upload check report
         if: always()

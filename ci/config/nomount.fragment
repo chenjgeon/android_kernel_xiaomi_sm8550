@@ -1,0 +1,3 @@
+# NoMount kernel-side support.
+CONFIG_NOMOUNT=y
+CONFIG_OVERLAY_FS=y
