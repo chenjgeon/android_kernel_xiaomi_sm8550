@@ -1,61 +1,122 @@
-# Vermeer kernel feature stack (CI recipe)
+# Vermeer kernel CI recipe
 
-This directory is a drop-in addition for `chenjgeon/android_kernel_xiaomi_sm8550`
-(`lineage-24.0`, Linux 5.15.223, Poco F6 Pro / vermeer). It does **not** modify
-kernel source in place locally; a GitHub Actions workflow applies everything on
-a fresh checkout and publishes an AnyKernel3 ZIP.
+A drop-in GitHub Actions setup for
+[`chenjgeon/android_kernel_xiaomi_sm8550`](https://github.com/chenjgeon/android_kernel_xiaomi_sm8550)
+(`lineage-24.0`, Linux 5.15.223, Poco F6 Pro / `vermeer`). It builds a
+SUSFS-enabled GKI kernel with KernelSU-Next and publishes a boot-only AnyKernel3
+ZIP. Kernel source is **not** modified in your local tree; everything is applied
+on a fresh CI checkout.
+
+> [!IMPORTANT]
+> **Tested ROM: xiaomi.eu only.** This kernel was flashed and verified on a
+> Poco F6 Pro (`vermeer`) running **xiaomi.eu**. I have **not** tested it on
+> stock MIUI/HyperOS, LineageOS, crDroid, PixelOS, or any other ROM, so I cannot
+> confirm those are supported. GKI KMI, vendor modules, ramdisk layout and
+> `vendor_boot` contents differ between ROM builds; flashing on an untested ROM
+> can fail to boot or break hardware. Always keep a boot backup and test on a
+> spare slot first.
+
+## Verified on-device status
+
+The release build `vermeer-10` was checked on xiaomi.eu with the following
+results:
+
+| Check | Result |
+|---|---|
+| Device | Poco F6 Pro / `vermeer` |
+| ROM | xiaomi.eu, Android 13 GKI (`android13-5.15` KMI) |
+| Kernel base | `5.15.223` from the `lineage-24.0` fork |
+| Boot | Successful normal boot; boot reason `reboot,`, not watchdog/crash |
+| SELinux | `Enforcing` |
+| Root | `su` works; `id` returns `uid=0(root) context=u:r:ksu:s0` |
+| SUSFS | `CONFIG_KSU_SUSFS=y`; `SUSFS_VERSION v2.4.0`; 131 `susfs_*` symbols in `System.map` |
+| Kernel log | No `BUG:`, `Oops:`, `panic:`, module-version mismatch or failed module load |
+| Known warning | One benign `dwc3_msm` USB warning: `Unbalanced enable for IRQ` |
+
+> [!NOTE]
+> `uname -r` is deliberately spoofed by SUSFS. To verify the real compiled
+> kernel, use:
+>
+> ```sh
+> adb shell su -c "dmesg | grep -m1 'Linux version'"
+> ```
 
 ## What is included
+
+Every group below is toggleable from the workflow dialog or with `FEATURE_*`
+environment variables, except the base hardening and TMPFS layer, which are
+always enabled because other features depend on them.
 
 | Group | Implementation |
 |---|---|
 | KernelSU-Next | `pershoot/KernelSU-Next` `dev-susfs` @ `e726c598` — the SUSFS-capable fork used by WildKernels; linked into `drivers/kernelsu` |
-| SUSFS4KSU | `simonpunk/susfs4ksu` @ `c1d1da42b74771944207ec45aaceff9c57e84985` on `gki-android13-5.15` + pershoot's two `fs/susfs.c` fixes; 5.15 `i_user_ns`/credential-helper/fanotify compat. Declares `CONFIG_KSU_SUSFS*` and builds `SUSFS_VERSION v2.4.0`. The standalone `xx_maps_sus_kernel.patch` is intentionally not applied. |
-| NoMount | `maxsteeel/nomount` @ `c803cbf0`; `fs/nomount` symlink + `CONFIG_NOMOUNT=y` |
-| Mountify | userspace companion (not kernel-side; install the module on device) |
+| SUSFS4KSU | `simonpunk/susfs4ksu` @ `c1d1da42b74771944207ec45aaceff9c57e84985` on `gki-android13-5.15`, plus pershoot's two `fs/susfs.c` fixes and 5.15 `i_user_ns`/credential/fanotify compatibility helpers. Builds `SUSFS_VERSION v2.4.0`. The standalone `xx_maps_sus_kernel.patch` is intentionally not applied. |
+| NoMount | `maxsteeel/nomount` @ `c803cbf0`; `fs/nomount` symlink and `CONFIG_NOMOUNT=y` |
+| Mountify | Userspace companion only; install the module on the device if you use it |
 | Baseband Guard | `vc-teahouse/Baseband-guard` @ `48d9fde`; LSM enabled with `baseband_guard` in `CONFIG_LSM` |
 | Networking | ipset, netfilter helpers/REJECT, WireGuard, FQ/FQ-CoDel/CAKE |
-| BBRv3 | 5.15 backport patch + `CONFIG_TCP_CONG_BBR3=y` |
-| TMPFS | `CONFIG_TMPFS_XATTR` + POSIX ACLs |
+| BBR / BBRv3 | 5.15 backport with `CONFIG_TCP_CONG_BBR3=y`; default congestion control is `bbr` |
+| TMPFS | `CONFIG_TMPFS_XATTR` and POSIX ACLs |
 | BPF / eBPF / FUSE-BPF | `CONFIG_DEBUG_INFO_BTF`, BPF events, `CONFIG_FUSE_BPF` when declared, pahole 1.31 |
-| NTSync | 5.15 compat patch + `ntsync_base.patch` + `CONFIG_NTSYNC=y` |
-| Performance | optional 5.15-adapted upstream performance patch set |
-| DroidSpaces | kABI fix + USER_NS guard + ghost-task patch + namespace/overlay/xattr configs |
-| Hardening | `gki_ptrace.patch` and `unicode_bypass_fix_6.1-.patch` for < 5.16 / < 6.1 |
+| NTSync | 5.15 compatibility patch, `ntsync_base.patch` and `CONFIG_NTSYNC=y` |
+| Performance | 26 optional 5.15-adapted patches, **off by default** |
+| DroidSpaces | kABI fix, `USER_NS` guard, ghost-task patch and namespace/overlay/xattr configs |
+| Hardening | `gki_ptrace.patch` and `unicode_bypass_fix_6.1-.patch` for kernels < 5.16 / < 6.1 |
 
-Every group except the base hardening/TMPFS layer is toggleable from the
-workflow dispatch dialog or via `FEATURE_*` environment variables. Defaults
-match the last on-device-verified build: all features on, performance patch
-stack **off**.
+Defaults match the last verified build: all feature groups **on**, performance
+patch stack **off**.
 
-## How to install into your fork
+## Flash safety
 
-Copy the contents of this directory into the **root of your kernel fork**:
+- The AnyKernel3 ZIP flashes **boot only**. Do **not** flash `vendor_boot`,
+  `vbmeta`, `dtbo`, `super`, `modem` or firmware from this package.
+- No wipe is required or recommended.
+- Back up your current boot image before flashing.
+- The safest test is to flash the **inactive slot** first, then switch to it.
+  If you intentionally replace your current slot, make sure the other slot
+  still holds a known-good kernel.
+- If a build bootloops, switch back to the backup slot:
+
+  ```sh
+  fastboot set_active <backup-slot>
+  fastboot reboot
+  ```
+
+## Install into your kernel fork
+
+Copy the contents of this directory into the root of your kernel fork:
 
 - `.github/workflows/build-kernel.yml` → `.github/workflows/build-kernel.yml`
 - `.github/workflows/check-susfs-updates.yml` → `.github/workflows/check-susfs-updates.yml`
-- `ci/` → `ci/` (patches, config fragments, scripts, AnyKernel3 template)
+- `ci/` → `ci/` (scripts, patches, config fragments and AnyKernel3 template)
 
-Then commit and push to `lineage-24.0`:
+Then commit and push:
 
 ```bash
-git add .github/workflows ci
-git commit -m "CI: build vermeer kernel and check SUSFS updates"
+git add .github/workflows ci README.md
+git commit -m "CI: build vermeer kernel with selectable features"
 git push origin lineage-24.0
 ```
 
-Trigger the workflow from the Actions tab ("Run workflow") and tick/untick the
-feature checkboxes, or push a `v*` tag to build the default profile.
+Trigger the build from the Actions tab with **Run workflow**, or push a `v*`
+tag to build the default profile.
 
 ## What the workflow does
 
-1. Checks out the fork, resolves the selected feature profile and reports whether a newer SUSFS commit exists.
-2. Installs build deps + GNU AArch64/ARM32 binutils.
-3. Downloads AOSP Clang **r450784e** (the version pinned in `build.config.constants`) and builds pahole 1.31 only when BPF/BTF is enabled.
-4. Applies only the vendored patches whose feature group is enabled, then integrates the selected components at pinned commits.
-5. Creates `.config` from `gki_defconfig` + `arch/arm64/configs/vendor/vermeer_GKI.config` + the enabled `ci/config/*.fragment` files.
+1. Checks out the fork, resolves the selected feature profile and reports
+   whether a newer SUSFS commit exists.
+2. Installs build dependencies and GNU AArch64/ARM32 binutils.
+3. Downloads AOSP Clang **r450784e** and builds pahole 1.31 only when BPF/BTF
+   is enabled.
+4. Applies only the vendored patches whose feature group is enabled, then
+   integrates the selected components at their pinned commits.
+5. Creates `.config` from `gki_defconfig`,
+   `arch/arm64/configs/vendor/vermeer_GKI.config` and the enabled
+   `ci/config/*.fragment` files.
 6. Builds `Image.gz`, modules and DTBs with Clang 14.
-7. Packages an AnyKernel3 ZIP (boot kernel only), `features.json`, `susfs-update.json`, `defconfig`, `System.map` and DTBs into a GitHub Release.
+7. Packages a boot-only AnyKernel3 ZIP plus `features.json`,
+   `susfs-update.json`, `defconfig`, `System.map` and DTBs into a GitHub
+   Release.
 
 ## Feature checkboxes
 
@@ -63,19 +124,19 @@ The `build-kernel.yml` run dialog exposes these toggles:
 
 | Dispatch input | Controls |
 |---|---|
-| `enable_kernelsu_susfs` | KernelSU-Next + SUSFS clone/patch integration and `CONFIG_KSU*` checks |
+| `enable_kernelsu_susfs` | KernelSU-Next + SUSFS integration and `CONFIG_KSU*` checks |
 | `enable_nomount` | `fs/nomount` symlink, Kconfig source and `CONFIG_NOMOUNT=y` |
 | `enable_baseband_guard` | BBG clone, LSM hookup, `CONFIG_LSM` and `CONFIG_BBG=y` |
 | `enable_bbr` | BBRv3 backport patch and `bbr.fragment` |
 | `enable_bpf_btf` | `bpf.fragment`, FUSE-BPF fragment, pahole build and `CONFIG_DEBUG_INFO_BTF` check |
-| `enable_ntsync` | NTSync compat/base patches and `CONFIG_NTSYNC=y` |
+| `enable_ntsync` | NTSync compatibility/base patches and `CONFIG_NTSYNC=y` |
 | `enable_cifs` | `cifs.fragment` and `CONFIG_CIFS=y` |
-| `enable_droidspaces` | DroidSpaces kABI/guard/ghost-task patches and `droidspaces.fragment` |
-| `enable_networking` | `networking.fragment` (WireGuard, ipset, FQ/FQ_CoDel/CAKE) |
-| `apply_performance` | The 26 optional performance patches. Default **off** to match the verified build. |
+| `enable_droidspaces` | DroidSpaces patches and `droidspaces.fragment` |
+| `enable_networking` | `networking.fragment` — WireGuard, ipset, FQ/FQ-CoDel/CAKE |
+| `apply_performance` | The 26 optional performance patches; **off** by default |
 
 The selected profile is printed in the job summary and saved as `features.json`
-in the release assets. The same switches are available locally:
+in the release assets. The same switches work locally:
 
 ```bash
 FEATURE_KSU_SUSFS=yes \
@@ -88,22 +149,18 @@ FEATURE_CIFS=no \
 FEATURE_DROIDSPACES=no \
 FEATURE_NETWORKING=yes \
 FEATURE_PERFORMANCE=no \
-bash ci/scripts/apply-patches.sh --kernel /path/to/kernel --additions ci --workspace /path/to/work
+bash ci/scripts/apply-patches.sh \
+  --kernel /path/to/kernel \
+  --additions ci \
+  --workspace /path/to/work
 ```
 
-`ci/scripts/feature-flags.sh` accepts `yes/no`, `true/false`, `1/0` and `on/off`.
-Unknown values are treated as `no`. The base hardening patches (`gki-ptrace`,
-Unicode fix) and TMPFS/xattr configs are always included because other features
-depend on them.
+`ci/scripts/feature-flags.sh` accepts `yes/no`, `true/false`, `1/0` and
+`on/off`. Unknown values are treated as `no`.
 
-## Important caveats
-
-- The patch recipes come from `WildKernels/kernel_patches` / `GKI_KernelSU_SUSFS`. Upstream's 5.15 matrix stops before sublevel **223**, so context drift is possible. Required patches are applied with `--fuzz=3` and fail the job on rejects; fix the affected patch or adjust the manifest line if that happens.
-- The AnyKernel3 script intentionally patches **boot only**. Keep vendor_boot (DTBs/modules/ramdisk) from your ROM. Verify offsets on-device before flashing.
-- `CONFIG_LSM` changes and GKI KMI symbol changes may break vendor module loading on some ROMs. Test on a disposable slot with a backup.
-- The SUSFS-enabled build was verified in CI (`vermeer-10`): `CONFIG_KSU_SUSFS=y`, 131 `susfs_*` symbols in `System.map`, and `SUSFS_VERSION: v2.4.0` in the build log. On-device boot/root/SUSFS behaviour was subsequently verified by the device owner on xiaomi.eu; still back up your boot slot before flashing.
-- No local kernel build was performed while preparing these files (Windows host, no Linux build environment). Validate each CI run carefully.
-- Disabling KernelSU/SUSFS and then flashing is fine, but the resulting ZIP has **no root/hiding**. Re-enable it if you want KernelSU-Next again.
+> [!WARNING]
+> If you disable `enable_kernelsu_susfs`, the resulting ZIP has **no root and no
+> SUSFS hiding**. Only do this if you intentionally want a plain kernel.
 
 ## SUSFS update checker
 
@@ -112,8 +169,8 @@ depend on them.
 (`gki-android13-5.15`) and reports:
 
 - pinned commit and latest commit
-- SUSFS version string from `kernel_patches/include/linux/susfs.h`
-- commit title/date/URL
+- SUSFS version from `kernel_patches/include/linux/susfs.h`
+- commit title, date and URL
 - `update_available=true|false`
 
 Usage:
@@ -125,26 +182,57 @@ bash ci/scripts/check-susfs-update.sh \
   --json susfs-update.json
 ```
 
-Add `--update` to rewrite the pin (and matching SHA in `--doc-file`) when a newer
+Add `--update` to rewrite the pin and matching SHA in `--doc-file` when a newer
 commit exists. Add `--fail-on-update` to exit with status `2` for gating.
 
 Two workflows use it:
 
 - `.github/workflows/build-kernel.yml` runs it on every build and uploads
-  `susfs-update.json`. A newer commit produces a `::warning::` annotation but
-  does not fail the build.
+  `susfs-update.json`. A newer commit produces a warning annotation but does
+  not fail the build.
 - `.github/workflows/check-susfs-updates.yml` runs daily. When an update is
-  available it opens/refreshes an issue and a pin-bump pull request. Manual
-  dispatch also offers **Dispatch build with latest SUSFS**, which calls
-  `build-kernel.yml` with `susfs_commit=<latest>` without merging the PR.
+  available it opens or refreshes an issue and a pin-bump pull request. Manual
+  dispatch can also build with the latest SUSFS commit without merging the PR.
 
-`build-kernel.yml` also accepts a `susfs_commit` workflow_dispatch input, so you
-can test any SUSFS commit immediately without editing the repository pin.
+`build-kernel.yml` accepts a `susfs_commit` input so you can test any SUSFS
+commit immediately without editing the repository pin.
 
 ## Updating pins
 
-Edit the defaults at the top of `ci/scripts/apply-patches.sh`, or override via
-repository variables/environment / workflow inputs:
-`KSU_COMMIT`, `SUSFS_COMMIT`, `NOMOUNT_COMMIT`, `BBG_COMMIT`.
+Edit the defaults at the top of `ci/scripts/apply-patches.sh`, or override them
+with repository variables, environment variables or workflow inputs:
+
+```text
+KSU_COMMIT
+SUSFS_COMMIT
+NOMOUNT_COMMIT
+BBG_COMMIT
+```
+
 Feature selection is independent: use the `FEATURE_*` variables or the dispatch
 checkboxes described above.
+
+## Caveats and troubleshooting
+
+- The patch recipes come from `WildKernels/kernel_patches` and
+  `GKI_KernelSU_SUSFS`. Upstream's 5.15 matrix stops before sublevel **223**,
+  so context drift is possible. Required patches are applied with `--fuzz=3`
+  and fail the job on rejects; fix the affected patch or adjust its manifest
+  row if that happens.
+- `CONFIG_LSM` changes and GKI KMI symbol changes can break vendor module
+  loading on some ROMs. This is the main reason other ROMs remain untested.
+- If modules fail to load, check the log for version mismatch messages before
+  blaming the kernel:
+
+  ```sh
+  adb shell su -c "dmesg | grep -iE 'disagrees about version|failed to load module|modprobe: failed'"
+  ```
+
+- A lack of root usually means KernelSU was not enabled in the manager or the
+  ZIP was built with `enable_kernelsu_susfs` unchecked. It does not mean `adb
+  shell` is rooted; plain `adb shell id` normally stays `uid=2000(shell)`.
+- No local kernel build was performed while preparing these files (Windows
+  host, no Linux build environment). Validate each CI run carefully.
+- If you successfully test another ROM, please report the ROM build date,
+  active slot, real `Linux version` from `dmesg`, and whether root/SUSFS and
+  hardware work.
