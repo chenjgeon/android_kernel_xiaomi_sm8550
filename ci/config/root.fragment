@@ -1,0 +1,5 @@
+# Root manager enablement for KernelSU-Next and SukiSU Nova.
+# Both root Kconfigs declare KSU with `default y`, but set it explicitly so a
+# future upstream default change cannot silently produce a rootless kernel.
+CONFIG_KSU=y
+CONFIG_KSU_SUSFS=y

@@ -170,7 +170,8 @@ jobs:
           set -euo pipefail
           gh workflow run build-kernel.yml \
             --ref "$BASE_BRANCH" \
-            -f "release_tag=vermeer-susfs-${LATEST_SHA:0:12}" \
+            -f "release_tag=vermeer-susfs-${LATEST_SHA:0:12}-kernelsu-next" \
+            -f "root_flavor=kernelsu-next" \
             -f "susfs_commit=${LATEST_SHA}" \
             -f "apply_performance=false"
 

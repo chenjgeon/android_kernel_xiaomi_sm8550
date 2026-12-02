@@ -3,9 +3,10 @@
 A drop-in GitHub Actions setup for
 [`chenjgeon/android_kernel_xiaomi_sm8550`](https://github.com/chenjgeon/android_kernel_xiaomi_sm8550)
 (`lineage-24.0`, Linux 5.15.223, Poco F6 Pro / `vermeer`). It builds a
-SUSFS-enabled GKI kernel with KernelSU-Next and publishes a boot-only AnyKernel3
-ZIP. Kernel source is **not** modified in your local tree; everything is applied
-on a fresh CI checkout.
+SUSFS-enabled GKI kernel with a selectable root manager (**KernelSU-Next** or
+**SukiSU Nova**) and publishes a boot-only AnyKernel3 ZIP together with the
+matching manager APK. Kernel source is **not** modified in your local tree;
+everything is applied on a fresh CI checkout.
 
 > [!IMPORTANT]
 > **Tested ROM: xiaomi.eu only.** This kernel was flashed and verified on a
@@ -49,8 +50,9 @@ always enabled because other features depend on them.
 
 | Group | Implementation |
 |---|---|
-| KernelSU-Next | `pershoot/KernelSU-Next` `dev-susfs` @ `e726c598` — the SUSFS-capable fork used by WildKernels; linked into `drivers/kernelsu` |
-| SUSFS4KSU | `simonpunk/susfs4ksu` @ `c1d1da42b74771944207ec45aaceff9c57e84985` on `gki-android13-5.15`, plus pershoot's two `fs/susfs.c` fixes and 5.15 `i_user_ns`/credential/fanotify compatibility helpers. Builds `SUSFS_VERSION v2.4.0`. The standalone `xx_maps_sus_kernel.patch` is intentionally not applied. |
+| KernelSU-Next | `pershoot/KernelSU-Next` `dev-susfs` @ `e726c598` — the SUSFS-capable fork used by WildKernels; selected with `root_flavor=kernelsu-next` (default) and linked into `drivers/kernelsu` |
+| SukiSU Nova | `SukiSU-Nova/SukiSU-Nova` `builtin` @ `4bec532d` — the renamed SukiSU Ultra project with built-in SUSFS glue; selected with `root_flavor=sukisu-nova` |
+| SUSFS4KSU | `simonpunk/susfs4ksu` @ `c1d1da42b74771944207ec45aaceff9c57e84985` on `gki-android13-5.15`, plus pershoot's two `fs/susfs.c` fixes and 5.15 `i_user_ns`/credential/fanotify compatibility helpers. Shared by both root flavors; builds `SUSFS_VERSION v2.4.0`. The standalone `xx_maps_sus_kernel.patch` is intentionally not applied. |
 | NoMount | `maxsteeel/nomount` @ `c803cbf0`; `fs/nomount` symlink and `CONFIG_NOMOUNT=y` |
 | Mountify | Userspace companion only; install the module on the device if you use it |
 | Baseband Guard | `vc-teahouse/Baseband-guard` @ `48d9fde`; LSM enabled with `baseband_guard` in `CONFIG_LSM` |
@@ -63,8 +65,46 @@ always enabled because other features depend on them.
 | DroidSpaces | kABI fix, `USER_NS` guard, ghost-task patch and namespace/overlay/xattr configs |
 | Hardening | `gki_ptrace.patch` and `unicode_bypass_fix_6.1-.patch` for kernels < 5.16 / < 6.1 |
 
-Defaults match the last verified build: all feature groups **on**, performance
-patch stack **off**.
+Defaults match the last verified build: root flavor `kernelsu-next`, all feature
+groups **on**, performance patch stack **off**.
+
+## Root manager flavors
+
+The `root_flavor` dispatch input picks one root implementation; it is not an
+additive checkbox.
+
+| `root_flavor` | Kernel side | Bundled manager APK |
+|---|---|---|
+| `kernelsu-next` (default) | pershoot `dev-susfs` at `e726c598` | KernelSU-Next manager built at the upstream merge base `9af7088e` (CI run `45856606379`, UAPI 6) |
+| `sukisu-nova` | `SukiSU-Nova/SukiSU-Nova` `builtin` at `4bec532d` | `SukiSU_Nova_v3.0.0_35000-arm64-v8a-release.apk` (package `com.sukisu.nova`) |
+| `none` | no root integration | none |
+
+The kernel-reported `KSU_VERSION` is aligned with the bundled KernelSU-Next
+manager by pointing Kbuild's version base at the upstream merge base. GitHub
+artifacts expire after about 90 days; if the pinned manager run is gone,
+`ci/scripts/fetch-root-manager.sh` falls back to the latest KernelSU-Next `dev`
+manager (same UAPI) and prints a warning.
+
+SukiSU Nova and KernelSU-Next use different manager packages. Uninstall the
+other manager before switching flavors, and install the APK from the release
+after flashing the matching boot image.
+
+> [!NOTE]
+> Only the KernelSU-Next flavor has been flashed and verified on-device so far.
+> The SukiSU Nova flavor uses the same SUSFS4KSU stack and passes the same
+> config checks in CI, but it has not been boot-tested on hardware yet.
+
+## Release assets
+
+Every release contains only:
+
+- `AnyKernel3-<tag>.zip` — the boot-only flashable package
+- `features.json` — selected root flavor and feature groups
+- `susfs-update.json` — SUSFS pin/update report
+- the matching manager APK (omitted when `root_flavor=none`)
+
+`Image.gz`, `System.map`, `defconfig` and DTB tarballs are intentionally **not**
+published.
 
 ## Flash safety
 
@@ -103,20 +143,21 @@ tag to build the default profile.
 
 ## What the workflow does
 
-1. Checks out the fork, resolves the selected feature profile and reports
-   whether a newer SUSFS commit exists.
+1. Checks out the fork, resolves the selected root flavor/feature profile and
+   reports whether a newer SUSFS commit exists.
 2. Installs build dependencies and GNU AArch64/ARM32 binutils.
 3. Downloads AOSP Clang **r450784e** and builds pahole 1.31 only when BPF/BTF
    is enabled.
 4. Applies only the vendored patches whose feature group is enabled, then
-   integrates the selected components at their pinned commits.
+   integrates the selected root manager (KernelSU-Next or SukiSU Nova) and
+   SUSFS at their pinned commits.
 5. Creates `.config` from `gki_defconfig`,
    `arch/arm64/configs/vendor/vermeer_GKI.config` and the enabled
    `ci/config/*.fragment` files.
 6. Builds `Image.gz`, modules and DTBs with Clang 14.
-7. Packages a boot-only AnyKernel3 ZIP plus `features.json`,
-   `susfs-update.json`, `defconfig`, `System.map` and DTBs into a GitHub
-   Release.
+7. Downloads the manager APK that matches the selected root flavor.
+8. Packages a boot-only AnyKernel3 ZIP plus `features.json`,
+   `susfs-update.json` and the manager APK into a GitHub Release.
 
 ## Feature checkboxes
 
@@ -124,7 +165,7 @@ The `build-kernel.yml` run dialog exposes these toggles:
 
 | Dispatch input | Controls |
 |---|---|
-| `enable_kernelsu_susfs` | KernelSU-Next + SUSFS integration and `CONFIG_KSU*` checks |
+| `root_flavor` | Root manager: `kernelsu-next`, `sukisu-nova`, or `none` (no root/SUSFS); also selects the bundled APK |
 | `enable_nomount` | `fs/nomount` symlink, Kconfig source and `CONFIG_NOMOUNT=y` |
 | `enable_baseband_guard` | BBG clone, LSM hookup, `CONFIG_LSM` and `CONFIG_BBG=y` |
 | `enable_bbr` | BBRv3 backport patch and `bbr.fragment` |
@@ -139,7 +180,7 @@ The selected profile is printed in the job summary and saved as `features.json`
 in the release assets. The same switches work locally:
 
 ```bash
-FEATURE_KSU_SUSFS=yes \
+ROOT_FLAVOR=kernelsu-next \
 FEATURE_NOMOUNT=no \
 FEATURE_BBG=yes \
 FEATURE_BBR=yes \
@@ -156,11 +197,13 @@ bash ci/scripts/apply-patches.sh \
 ```
 
 `ci/scripts/feature-flags.sh` accepts `yes/no`, `true/false`, `1/0` and
-`on/off`. Unknown values are treated as `no`.
+`on/off`. Unknown values are treated as `no`. `ROOT_FLAVOR` also accepts the
+aliases `next`, `sukisu`, `nova` and `ultra`; when it is unset, the legacy
+`FEATURE_KSU_SUSFS=yes|no` switch selects `kernelsu-next` or `none`.
 
 > [!WARNING]
-> If you disable `enable_kernelsu_susfs`, the resulting ZIP has **no root and no
-> SUSFS hiding**. Only do this if you intentionally want a plain kernel.
+> With `root_flavor=none` the resulting ZIP has **no root and no SUSFS
+> hiding**. Only do this if you intentionally want a plain kernel.
 
 ## SUSFS update checker
 
@@ -204,10 +247,18 @@ with repository variables, environment variables or workflow inputs:
 
 ```text
 KSU_COMMIT
+KSU_UPSTREAM_BASE
+NOVA_COMMIT
 SUSFS_COMMIT
 NOMOUNT_COMMIT
 BBG_COMMIT
 ```
+
+`KSU_UPSTREAM_BASE` and `KSU_MANAGER_RUN_ID` / `KSU_MANAGER_APK_SHA256` in
+`ci/scripts/fetch-root-manager.sh` are coupled: the manager APK must be built at
+the upstream merge base the kernel reports its version from. Bump them together
+when `KSU_COMMIT` moves; the fetch script falls back to the latest `dev` manager
+if the pinned artifact has expired.
 
 Feature selection is independent: use the `FEATURE_*` variables or the dispatch
 checkboxes described above.
@@ -228,9 +279,13 @@ checkboxes described above.
   adb shell su -c "dmesg | grep -iE 'disagrees about version|failed to load module|modprobe: failed'"
   ```
 
-- A lack of root usually means KernelSU was not enabled in the manager or the
-  ZIP was built with `enable_kernelsu_susfs` unchecked. It does not mean `adb
-  shell` is rooted; plain `adb shell id` normally stays `uid=2000(shell)`.
+- A lack of root usually means the manager app is missing/not authorized or the
+  ZIP was built with `root_flavor=none`. It does not mean `adb shell` is rooted;
+  plain `adb shell id` normally stays `uid=2000(shell)`. Install the APK from the
+  same release as the boot image.
+- The manager APK and kernel must report the same UAPI version. KernelSU-Next
+  and SukiSU Nova use different packages (`me.weishu.kernelsu` vs
+  `com.sukisu.nova`); uninstall the other manager when switching flavors.
 - No local kernel build was performed while preparing these files (Windows
   host, no Linux build environment). Validate each CI run carefully.
 - If you successfully test another ROM, please report the ROM build date,

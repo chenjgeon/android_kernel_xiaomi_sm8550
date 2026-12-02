@@ -25,6 +25,17 @@ WORKSPACE=""
 KSU_REPO="https://github.com/pershoot/KernelSU-Next.git"
 KSU_BRANCH="dev-susfs"
 KSU_COMMIT="${KSU_COMMIT:-e726c5982c40c94cc14dce82698b169341843ec6}"
+# Merge base of KSU_COMMIT with upstream KernelSU-Next `dev`. The release
+# manager APK is built at this commit, so pointing Kbuild's version base here
+# keeps the kernel-reported KSU_VERSION aligned with the bundled manager.
+# Bump together with KSU_COMMIT and KSU_MANAGER_RUN_ID in fetch-root-manager.sh.
+KSU_UPSTREAM_BASE="${KSU_UPSTREAM_BASE:-9af7088e9fde3fbc6588dc15e137d059af3e22c8}"
+# SukiSU Nova (the renamed SukiSU Ultra project) ships the SUSFS-aware kernel
+# glue on its `builtin` branch. `main` is kprobe-based and has no
+# CONFIG_KSU_SUSFS Kconfig, so it cannot be used for a SUSFS build.
+NOVA_REPO="https://github.com/SukiSU-Nova/SukiSU-Nova.git"
+NOVA_BRANCH="builtin"
+NOVA_COMMIT="${NOVA_COMMIT:-4bec532dd447e2852aa8932afa768255350c103a}"
 SUSFS_REPO="https://gitlab.com/simonpunk/susfs4ksu.git"
 SUSFS_BRANCH="gki-android13-5.15"
 SUSFS_COMMIT="${SUSFS_COMMIT:-c1d1da42b74771944207ec45aaceff9c57e84985}"
@@ -179,9 +190,8 @@ while IFS=$'\t' read -r name rel strip fuzz required note group; do
   apply_patch "$name" "$ADDITIONS/patches/$rel" "${strip:-1}" "${fuzz:-3}" "${required:-yes}"
 done < "$MANIFEST"
 
-if [ "$FEATURE_KSU_SUSFS" = yes ]; then
 # ---------------------------------------------------------------------------
-# 2. KernelSU-Next.
+# 2. Root manager (KernelSU-Next or SukiSU Nova).
 # ---------------------------------------------------------------------------
 clone_pinned() {
   local repo="$1" commit="$2" dir="$3" branch_hint="${4:-}"
@@ -200,22 +210,60 @@ clone_pinned() {
   [ "$(git -C "$dir" rev-parse HEAD)" = "$commit" ] || die "pin mismatch in $dir"
 }
 
-KSU_DIR="$WORKSPACE/KernelSU-Next"
-clone_pinned "$KSU_REPO" "$KSU_COMMIT" "$KSU_DIR" "$KSU_BRANCH"
+if [ "$FEATURE_KSU_SUSFS" = yes ]; then
+  case "$ROOT_FLAVOR" in
+    sukisu-nova)
+      KSU_LABEL="SukiSU Nova"
+      KSU_DIR="$WORKSPACE/SukiSU-Nova"
+      clone_pinned "$NOVA_REPO" "$NOVA_COMMIT" "$KSU_DIR" "$NOVA_BRANCH"
+      # Nova's kernel/Makefile unshallows during make to derive its version.
+      # Do it once here so a network failure stops the run instead of racing
+      # the kernel build; the GitHub API path still works if this is skipped.
+      if [ -f "$KSU_DIR/.git/shallow" ]; then
+        retry git -C "$KSU_DIR" fetch --unshallow --tags origin || \
+          warn "could not unshallow SukiSU Nova; version string may use the GitHub API"
+      fi
+      ;;
+    *)
+      KSU_LABEL="KernelSU-Next"
+      KSU_DIR="$WORKSPACE/KernelSU-Next"
+      clone_pinned "$KSU_REPO" "$KSU_COMMIT" "$KSU_DIR" "$KSU_BRANCH"
+      # Kbuild derives KSU_VERSION from merge-base(HEAD, origin/HEAD). On a
+      # detached shallow checkout both are wrong (count=1 -> version 30001).
+      # Unshallow the pin and park origin/HEAD on the upstream merge base so
+      # the kernel reports the same version as the bundled manager APK.
+      if [ -f "$KSU_DIR/.git/shallow" ]; then
+        retry git -C "$KSU_DIR" fetch --unshallow origin "$KSU_COMMIT" || \
+          warn "could not unshallow KernelSU-Next; KSU_VERSION will use the shallow fallback"
+      fi
+      if ! [ -f "$KSU_DIR/.git/shallow" ] && \
+         git -C "$KSU_DIR" cat-file -e "${KSU_UPSTREAM_BASE}^{commit}" 2>/dev/null; then
+        git -C "$KSU_DIR" update-ref refs/remotes/origin/main "$KSU_UPSTREAM_BASE"
+        git -C "$KSU_DIR" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+        log "KernelSU-Next version base: $KSU_UPSTREAM_BASE (matches bundled manager)"
+      else
+        warn "KernelSU-Next base $KSU_UPSTREAM_BASE unavailable; version may not match the bundled manager"
+      fi
+      ;;
+  esac
+  log "root manager: $KSU_LABEL ($ROOT_FLAVOR)"
 
-[ -f "$KSU_DIR/kernel/Kconfig" ] && [ -f "$KSU_DIR/kernel/Makefile" ] || \
-  die "KernelSU-Next checkout has no kernel/ integration"
-grep -q '^config KSU_SUSFS$' "$KSU_DIR/kernel/Kconfig" || \
-  die "KSU checkout $KSU_COMMIT has no KSU_SUSFS Kconfig - CONFIG_KSU_SUSFS* would be dropped; use pershoot dev-susfs"
-ln -sfn "$(realpath --relative-to="$KERNEL_ROOT/drivers" "$KSU_DIR/kernel")" "$KERNEL_ROOT/drivers/kernelsu"
-grep -q 'obj-$(CONFIG_KSU) += kernelsu/' "$KERNEL_ROOT/drivers/Makefile" || \
-  printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> "$KERNEL_ROOT/drivers/Makefile"
-source_before_last_endmenu "$KERNEL_ROOT/drivers/Kconfig" 'source "drivers/kernelsu/Kconfig"'
-# build.sh's mrproper phase has no .config; demote the guard to a warning.
-if grep -q 'KernelSU requires either CONFIG_KPROBES' "$KSU_DIR/kernel/Kbuild"; then
-  sed -i 's/$(error "KernelSU requires either CONFIG_KPROBES=y or CONFIG_KSU_SUSFS=y")/$(warning "KernelSU requires either CONFIG_KPROBES=y or CONFIG_KSU_SUSFS=y")/' \
-    "$KSU_DIR/kernel/Kbuild"
-fi
+  [ -f "$KSU_DIR/kernel/Kconfig" ] && [ -f "$KSU_DIR/kernel/Makefile" ] || \
+    die "$KSU_LABEL checkout has no kernel/ integration"
+  grep -q '^config KSU_SUSFS$' "$KSU_DIR/kernel/Kconfig" || \
+    die "$KSU_LABEL checkout has no KSU_SUSFS Kconfig - CONFIG_KSU_SUSFS* would be dropped"
+  ln -sfn "$(realpath --relative-to="$KERNEL_ROOT/drivers" "$KSU_DIR/kernel")" "$KERNEL_ROOT/drivers/kernelsu"
+  grep -q 'obj-$(CONFIG_KSU) += kernelsu/' "$KERNEL_ROOT/drivers/Makefile" || \
+    printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> "$KERNEL_ROOT/drivers/Makefile"
+  source_before_last_endmenu "$KERNEL_ROOT/drivers/Kconfig" 'source "drivers/kernelsu/Kconfig"'
+
+  if [ "$ROOT_FLAVOR" = kernelsu-next ]; then
+    # build.sh's mrproper phase has no .config; demote the guard to a warning.
+    if grep -q 'KernelSU requires either CONFIG_KPROBES' "$KSU_DIR/kernel/Kbuild"; then
+      sed -i 's/$(error "KernelSU requires either CONFIG_KPROBES=y or CONFIG_KSU_SUSFS=y")/$(warning "KernelSU requires either CONFIG_KPROBES=y or CONFIG_KSU_SUSFS=y")/' \
+        "$KSU_DIR/kernel/Kbuild"
+    fi
+  fi
 
 # ---------------------------------------------------------------------------
 # 3. SUSFS4KSU (kernel side) + 5.15 compatibility helpers.
@@ -223,7 +271,7 @@ fi
 SUSFS_DIR="$WORKSPACE/susfs4ksu"
 clone_pinned "$SUSFS_REPO" "$SUSFS_COMMIT" "$SUSFS_DIR" "$SUSFS_BRANCH"
 
-# WildKernels' "next" flavor cherry-picks two pershoot fs/susfs.c fixes onto
+# The SUSFS-capable root flavors cherry-pick two pershoot fs/susfs.c fixes onto
 # the susfs4ksu checkout before copying the sources into the kernel:
 #   6387756 fs/susfs: Allow core to be built with no features
 #   161c058 fs/susfs: Implement SuSFS and Toolkit coexistence
@@ -254,7 +302,7 @@ done
   die "missing compat helper susfs_fdinfo_fanotify_arity.py"
 python3 "$ADDITIONS/scripts/compat/susfs_fdinfo_fanotify_arity.py" "$KERNEL_ROOT"
 else
-  warn "skipping KernelSU-Next + SUSFS integration (FEATURE_KSU_SUSFS=$FEATURE_KSU_SUSFS)"
+  warn "skipping root manager + SUSFS integration (root flavor: $ROOT_FLAVOR)"
 fi
 
 if [ "$FEATURE_NOMOUNT" = yes ]; then

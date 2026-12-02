@@ -4,8 +4,13 @@
 # Every toggle accepts: true/false, yes/no, 1/0, on/off. Anything else is "no".
 # Source this file from build scripts; it exports canonical FEATURE_* variables.
 #
+# Root manager is a single choice, not a checkbox:
+#   kernelsu-next  KernelSU-Next (pershoot dev-susfs) + SUSFS
+#   sukisu-nova    SukiSU Nova (builtin SUSFS) + SUSFS
+#   none           no root implementation and no SUSFS
+#
 # Defaults are chosen to match the last known-good on-device build:
-# all feature groups on, optional performance patch stack off.
+# KernelSU-Next, all feature groups on, optional performance patch stack off.
 
 feature_yes() {
   local value="${1:-}"
@@ -21,7 +26,36 @@ normalize_feature() {
   feature_yes "$value"
 }
 
-FEATURE_KSU_SUSFS="$(normalize_feature "${FEATURE_KSU_SUSFS:-}" yes)"
+normalize_root_flavor() {
+  local value="${1:-}" susfs_default="${2:-yes}"
+  case "${value,,}" in
+    '')
+      if [ "$(feature_yes "$susfs_default")" = yes ]; then
+        printf 'kernelsu-next'
+      else
+        printf 'none'
+      fi
+      ;;
+    kernelsu-next|kernelsu|ksu|ksu-next|next|pershoot) printf 'kernelsu-next' ;;
+    sukisu-nova|sukisu|nova|sukisu-ultra|ultra)         printf 'sukisu-nova' ;;
+    none|no|false|off|0)                               printf 'none' ;;
+    *)
+      printf '[ERROR] unknown root flavor: %s (use kernelsu-next, sukisu-nova or none)\n' "$value" >&2
+      return 1
+      ;;
+  esac
+}
+
+# ROOT_FLAVOR is the source of truth. FEATURE_KSU_SUSFS stays as the
+# backwards-compatible switch used by apply-patches.sh / merge-config.sh and
+# by local invocations that only set FEATURE_KSU_SUSFS=yes|no.
+ROOT_FLAVOR="$(normalize_root_flavor "${ROOT_FLAVOR:-}" "${FEATURE_KSU_SUSFS:-yes}")"
+if [ "$ROOT_FLAVOR" = none ]; then
+  FEATURE_KSU_SUSFS=no
+else
+  FEATURE_KSU_SUSFS=yes
+fi
+
 FEATURE_NOMOUNT="$(normalize_feature "${FEATURE_NOMOUNT:-}" yes)"
 FEATURE_BBG="$(normalize_feature "${FEATURE_BBG:-}" yes)"
 FEATURE_BBR="$(normalize_feature "${FEATURE_BBR:-}" yes)"
@@ -35,12 +69,28 @@ FEATURE_PERFORMANCE="$(normalize_feature "${FEATURE_PERFORMANCE:-}" "${APPLY_PER
 # Backwards-compatible alias used by apply-patches.sh.
 APPLY_PERFORMANCE="$FEATURE_PERFORMANCE"
 
-export FEATURE_KSU_SUSFS FEATURE_NOMOUNT FEATURE_BBG FEATURE_BBR \
+export ROOT_FLAVOR FEATURE_KSU_SUSFS FEATURE_NOMOUNT FEATURE_BBG FEATURE_BBR \
        FEATURE_BPF_BTF FEATURE_NTSYNC FEATURE_CIFS FEATURE_DROIDSPACES \
        FEATURE_NETWORKING FEATURE_PERFORMANCE APPLY_PERFORMANCE
 
+root_flavor_label() {
+  case "$ROOT_FLAVOR" in
+    kernelsu-next) printf 'KernelSU-Next + SUSFS' ;;
+    sukisu-nova)   printf 'SukiSU Nova + SUSFS' ;;
+    *)             printf 'no root' ;;
+  esac
+}
+
+root_flavor_slug() {
+  case "$ROOT_FLAVOR" in
+    none) printf 'noroot' ;;
+    *)    printf '%s' "$ROOT_FLAVOR" ;;
+  esac
+}
+
 feature_summary() {
-  printf 'KernelSU-Next + SUSFS : %s\n' "$FEATURE_KSU_SUSFS"
+  printf 'Root flavor           : %s (%s)\n' "$ROOT_FLAVOR" "$(root_flavor_label)"
+  printf 'KernelSU + SUSFS      : %s\n' "$FEATURE_KSU_SUSFS"
   printf 'NoMount               : %s\n' "$FEATURE_NOMOUNT"
   printf 'Baseband Guard        : %s\n' "$FEATURE_BBG"
   printf 'BBR / BBRv3           : %s\n' "$FEATURE_BBR"

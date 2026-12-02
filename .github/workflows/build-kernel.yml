@@ -1,21 +1,25 @@
-name: Build vermeer kernel (KernelSU-Next + SUSFS)
+name: Build vermeer kernel (root flavor + SUSFS)
 
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Optional release tag (default: vermeer-<run number>)'
+        description: 'Optional release tag (default: vermeer-<run number>-<root flavor>)'
         required: false
         default: ''
+      root_flavor:
+        description: 'Root manager: KernelSU-Next, SukiSU Nova, or none (no root/SUSFS)'
+        type: choice
+        options:
+          - kernelsu-next
+          - sukisu-nova
+          - none
+        required: false
+        default: kernelsu-next
       susfs_commit:
         description: 'Override SUSFS commit pin (blank = use repository pin)'
         required: false
         default: ''
-      enable_kernelsu_susfs:
-        description: 'KernelSU-Next + SUSFS (root and hiding)'
-        type: boolean
-        required: false
-        default: true
       enable_nomount:
         description: 'NoMount kernel integration'
         type: boolean
@@ -72,7 +76,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: vermeer-kernel-${{ github.ref }}
+  group: vermeer-kernel-${{ github.ref }}-${{ github.event.inputs.root_flavor || 'kernelsu-next' }}
   cancel-in-progress: true
 
 env:
@@ -80,9 +84,9 @@ env:
   CI_DIR: ${{ github.workspace }}/kernel/ci
   OUT_DIR: ${{ github.workspace }}/out
   TOOLCHAIN_DIR: ${{ github.workspace }}/toolchain
+  ROOT_FLAVOR: ${{ github.event.inputs.root_flavor || 'kernelsu-next' }}
   SUSFS_COMMIT: ${{ github.event.inputs.susfs_commit || '' }}
   APPLY_PERFORMANCE: ${{ github.event.inputs.apply_performance || 'false' }}
-  FEATURE_KSU_SUSFS: ${{ github.event.inputs.enable_kernelsu_susfs || 'true' }}
   FEATURE_NOMOUNT: ${{ github.event.inputs.enable_nomount || 'true' }}
   FEATURE_BBG: ${{ github.event.inputs.enable_baseband_guard || 'true' }}
   FEATURE_BBR: ${{ github.event.inputs.enable_bbr || 'true' }}
@@ -110,6 +114,8 @@ jobs:
           set -euo pipefail
           . "$CI_DIR/scripts/feature-flags.sh"
           feature_summary
+          echo "root_slug=$(root_flavor_slug)" >> "$GITHUB_OUTPUT"
+          echo "root_label=$(root_flavor_label)" >> "$GITHUB_OUTPUT"
           {
             echo "### Selected build features"
             echo '```'
@@ -124,7 +130,8 @@ jobs:
               "FEATURE_CIFS", "FEATURE_DROIDSPACES", "FEATURE_NETWORKING",
               "FEATURE_PERFORMANCE",
           ]
-          data = {k: os.environ.get(k) == "yes" for k in keys}
+          data = {"root_flavor": os.environ.get("ROOT_FLAVOR", "")}
+          data.update({k: os.environ.get(k) == "yes" for k in keys})
           with open(sys.argv[1], "w", encoding="utf-8") as f:
               json.dump(data, f, indent=2)
               f.write("\n")
@@ -217,6 +224,14 @@ jobs:
             --out "$OUT_DIR" \
             --jobs "$(nproc)"
 
+      - name: Fetch matching root manager APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          bash "$CI_DIR/scripts/fetch-root-manager.sh" \
+            --flavor "$ROOT_FLAVOR" \
+            --out "$GITHUB_WORKSPACE/release"
+
       - name: Package AnyKernel3 flashable ZIP
         id: package
         run: |
@@ -228,18 +243,16 @@ jobs:
 
           STAGE="$GITHUB_WORKSPACE/release"
           mkdir -p "$STAGE"
-          TAG="${{ github.event.inputs.release_tag || format('vermeer-{0}', github.run_number) }}"
-          ZIPNAME="AnyKernel3-vermeer-${TAG}.zip"
+          TAG="${{ github.event.inputs.release_tag }}"
+          [ -n "$TAG" ] || TAG="vermeer-${GITHUB_RUN_NUMBER}-${{ steps.features.outputs.root_slug }}"
+          ZIPNAME="AnyKernel3-${TAG}.zip"
           ( cd "$AK" && zip -r9 "$STAGE/$ZIPNAME" . -x '*.git*' )
 
-          # Extra, non-flashable artifacts for debugging / module-heavy setups.
-          cp "$IMG" "$STAGE/Image.gz"
+          # Release assets: the boot-only ZIP, the feature manifest, the SUSFS
+          # report and the matching manager APK.
           cp "$GITHUB_WORKSPACE/features.json" "$STAGE/features.json"
-          [ -f "$OUT_DIR/System.map" ] && cp "$OUT_DIR/System.map" "$STAGE/System.map"
-          [ -f "$OUT_DIR/.config" ] && cp "$OUT_DIR/.config" "$STAGE/defconfig"
-          if [ -d "$OUT_DIR/arch/arm64/boot/dts/qcom" ]; then
-            tar -czf "$STAGE/dtbs-vermeer-${TAG}.tar.gz" \
-              -C "$OUT_DIR/arch/arm64/boot/dts" qcom
+          if [ -f "$GITHUB_WORKSPACE/susfs-update.json" ]; then
+            cp "$GITHUB_WORKSPACE/susfs-update.json" "$STAGE/susfs-update.json"
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "zip=$STAGE/$ZIPNAME" >> "$GITHUB_OUTPUT"
@@ -248,7 +261,7 @@ jobs:
       - name: Upload raw artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: vermeer-kernel-${{ github.run_number }}
+          name: vermeer-kernel-${{ github.run_number }}-${{ steps.features.outputs.root_slug }}
           path: |
             ${{ github.workspace }}/release/*
             ${{ github.workspace }}/susfs-update.json
@@ -259,6 +272,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.package.outputs.tag }}
-          name: Vermeer kernel - ${{ steps.package.outputs.tag }}
+          name: Vermeer kernel - ${{ steps.package.outputs.tag }} (${{ steps.features.outputs.root_label }})
           generate_release_notes: true
           files: ${{ github.workspace }}/release/*

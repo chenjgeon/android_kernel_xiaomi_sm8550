@@ -48,6 +48,7 @@ FRAGMENTS=(
   "$VENDOR_CONFIG"
   "$ADDITIONS/config/features.fragment"
 )
+if [ "$FEATURE_KSU_SUSFS" = yes ]; then   FRAGMENTS+=( "$ADDITIONS/config/root.fragment" );        fi
 if [ "$FEATURE_BBG" = yes ]; then         FRAGMENTS+=( "$ADDITIONS/config/bbg.fragment" );         fi
 if [ "$FEATURE_BBR" = yes ]; then         FRAGMENTS+=( "$ADDITIONS/config/bbr.fragment" );         fi
 if [ "$FEATURE_BPF_BTF" = yes ]; then     FRAGMENTS+=( "$ADDITIONS/config/bpf.fragment" );         fi
@@ -76,7 +77,7 @@ CHECKS=( CONFIG_TMPFS_XATTR=y )
 
 if [ "$FEATURE_KSU_SUSFS" = yes ]; then
   if ! grep -qx 'CONFIG_KSU=y' "$OUT_DIR/.config"; then
-    echo "--- KSU diagnostics ---" >&2
+    echo "--- $ROOT_FLAVOR diagnostics ---" >&2
     grep -n 'CONFIG_KSU' "$OUT_DIR/.config" || true
     grep -n 'CONFIG_KPROBES\|CONFIG_EXT4_FS' "$OUT_DIR/.config" || true
     grep -n 'kernelsu' "$KERNEL_ROOT/drivers/Kconfig" || true
