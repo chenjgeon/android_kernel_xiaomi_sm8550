@@ -137,6 +137,14 @@ jobs:
               f.write("\n")
           PY
 
+      - name: Fetch matching root manager APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          bash "$CI_DIR/scripts/fetch-root-manager.sh" \
+            --flavor "$ROOT_FLAVOR" \
+            --out "$GITHUB_WORKSPACE/release"
+
       - name: Check SUSFS update availability
         id: susfs-check
         run: |
