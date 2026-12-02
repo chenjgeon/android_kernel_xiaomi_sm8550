@@ -83,7 +83,8 @@ The kernel-reported `KSU_VERSION` is aligned with the bundled KernelSU-Next
 manager by pointing Kbuild's version base at the upstream merge base. GitHub
 artifacts expire after about 90 days; if the pinned manager run is gone,
 `ci/scripts/fetch-root-manager.sh` falls back to the latest KernelSU-Next `dev`
-manager (same UAPI) and prints a warning.
+manager and warns. Check that fallback's UAPI before flashing, or bump
+`KSU_MANAGER_RUN_ID` to a fresh run built from the same merge base.
 
 SukiSU Nova and KernelSU-Next use different manager packages. Uninstall the
 other manager before switching flavors, and install the APK from the release
@@ -258,7 +259,7 @@ BBG_COMMIT
 `ci/scripts/fetch-root-manager.sh` are coupled: the manager APK must be built at
 the upstream merge base the kernel reports its version from. Bump them together
 when `KSU_COMMIT` moves; the fetch script falls back to the latest `dev` manager
-if the pinned artifact has expired.
+if the pinned artifact has expired, so confirm that fallback's UAPI matches.
 
 Feature selection is independent: use the `FEATURE_*` variables or the dispatch
 checkboxes described above.

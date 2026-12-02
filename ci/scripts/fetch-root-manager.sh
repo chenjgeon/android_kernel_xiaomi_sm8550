@@ -110,7 +110,7 @@ fetch_kernelsu_next() {
     unzip -oq "$zip" -d "$tmp/apk" || die "could not extract the fallback manager zip"
     apk="$(find "$tmp/apk" -type f -name '*.apk' -print -quit)"
     [ -n "$apk" ] || die "no .apk inside the fallback manager zip"
-    warn "bundled manager is newer than the exact merge-base build; UAPI still matches"
+    warn "bundled $(basename "$apk") instead of the pinned build; confirm its UAPI matches the kernel"
   fi
 
   cp -f "$apk" "$OUT_DIR/$(basename "$apk")"
