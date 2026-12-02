@@ -4,3 +4,10 @@ CONFIG_TMPFS=y
 CONFIG_TMPFS_XATTR=y
 CONFIG_TMPFS_POSIX_ACL=y
 CONFIG_FS_POSIX_ACL=y
+
+# Always-on link settings. GKI defaults to full LTO; the full-LTO link does
+# not finish reliably on the hosted runner (and is several times slower than
+# ThinLTO). Keep CFI enabled while linking in parallel.
+CONFIG_LTO_CLANG_FULL=n
+CONFIG_LTO_CLANG_THIN=y
+CONFIG_CFI_CLANG=y
