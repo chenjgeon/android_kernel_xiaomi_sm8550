@@ -186,7 +186,8 @@ permissions:
   contents: write
 
 concurrency:
-  group: vermeer-kernel-${{ github.ref }}-${{ github.event.inputs.root_flavor || 'kernelsu-next' }}
+  group: >-
+    vermeer-kernel-${{ github.ref }}-${{ inputs.root_flavor || github.event.inputs.root_flavor || 'kernelsu-next' }}-${{ inputs.clang_ref || github.event.inputs.clang_ref || 'default' }}
   cancel-in-progress: true
 
 env:
