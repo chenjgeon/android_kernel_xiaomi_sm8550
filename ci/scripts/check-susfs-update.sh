@@ -4,7 +4,7 @@
 set -euo pipefail
 
 PIN_FILE="ci/scripts/apply-patches.sh"
-DOC_FILE="README.md"
+DOC_FILE=""
 BRANCH=""
 UPDATE=0
 JSON_OUT=""
@@ -28,7 +28,7 @@ while [ $# -gt 0 ]; do
         '  --pin-file FILE       File containing SUSFS_REPO/BRANCH/COMMIT pins' \
         '                        (default: ci/scripts/apply-patches.sh)' \
         "  --doc-file FILE       Also rewrite old SHA occurrences in this file" \
-        "                        (default: README.md; use '' to disable)" \
+        "                        (default: disabled; pass README.md only if it pins the SHA)" \
         '  --branch BRANCH       Override the SUSFS branch to query' \
         '  --json FILE           Write a machine-readable report to FILE' \
         '  --update              Rewrite pin/doc files when an update is available' \

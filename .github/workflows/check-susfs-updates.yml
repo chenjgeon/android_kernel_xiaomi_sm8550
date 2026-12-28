@@ -47,7 +47,7 @@ jobs:
         run: |
           bash ci/scripts/check-susfs-update.sh \
             --pin-file ci/scripts/apply-patches.sh \
-            --doc-file README.md \
+            --doc-file "" \
             --json susfs-update.json
 
       - name: Apply SUSFS pin update locally
@@ -55,7 +55,7 @@ jobs:
         run: |
           bash ci/scripts/check-susfs-update.sh \
             --pin-file ci/scripts/apply-patches.sh \
-            --doc-file README.md \
+            --doc-file "" \
             --update
 
       - name: Write job summary
@@ -93,7 +93,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git checkout -B "$BRANCH"
-          git add ci/scripts/apply-patches.sh README.md
+          git add ci/scripts/apply-patches.sh
           if ! git diff --cached --quiet; then
             git commit -m "ci: bump SUSFS pin to ${SHORT}"
           fi
@@ -114,12 +114,12 @@ jobs:
 
           if gh pr view "$BRANCH" >/dev/null 2>&1; then
             gh pr comment "$BRANCH" --body "SUSFS pin update refreshed to \`${SHORT}\`."
-          else
-            gh pr create \
+          elif ! gh pr create \
               --base "$BASE_BRANCH" \
               --head "$BRANCH" \
               --title "CI: bump SUSFS pin to ${SHORT}" \
-              --body "$BODY"
+              --body "$BODY"; then
+            echo "::warning::Could not create PR for ${SHORT}; adding an issue instead. Enable 'Allow GitHub Actions to create and approve pull requests' in repository Actions settings to restore automatic PRs."
           fi
 
       - name: Open or refresh issue

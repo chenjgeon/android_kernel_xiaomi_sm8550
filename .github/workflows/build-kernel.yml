@@ -20,6 +20,22 @@ on:
         description: 'Override SUSFS commit pin (blank = use repository pin)'
         required: false
         default: ''
+      ksu_commit:
+        description: 'Override KernelSU-Next (pershoot dev-susfs) commit pin'
+        required: false
+        default: ''
+      nova_commit:
+        description: 'Override SukiSU Nova (builtin) commit pin'
+        required: false
+        default: ''
+      nomount_commit:
+        description: 'Override NoMount commit pin'
+        required: false
+        default: ''
+      bbg_commit:
+        description: 'Override Baseband Guard commit pin'
+        required: false
+        default: ''
       enable_nomount:
         description: 'NoMount kernel integration'
         type: boolean
@@ -86,6 +102,10 @@ env:
   TOOLCHAIN_DIR: ${{ github.workspace }}/toolchain
   ROOT_FLAVOR: ${{ github.event.inputs.root_flavor || 'kernelsu-next' }}
   SUSFS_COMMIT: ${{ github.event.inputs.susfs_commit || '' }}
+  KSU_COMMIT: ${{ github.event.inputs.ksu_commit || '' }}
+  NOVA_COMMIT: ${{ github.event.inputs.nova_commit || '' }}
+  NOMOUNT_COMMIT: ${{ github.event.inputs.nomount_commit || '' }}
+  BBG_COMMIT: ${{ github.event.inputs.bbg_commit || '' }}
   APPLY_PERFORMANCE: ${{ github.event.inputs.apply_performance || 'false' }}
   FEATURE_NOMOUNT: ${{ github.event.inputs.enable_nomount || 'true' }}
   FEATURE_BBG: ${{ github.event.inputs.enable_baseband_guard || 'true' }}

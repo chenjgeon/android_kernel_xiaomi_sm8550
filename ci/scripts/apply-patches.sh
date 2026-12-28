@@ -24,12 +24,14 @@ WORKSPACE=""
 # and the kernel-side SUSFS glue.
 KSU_REPO="https://github.com/pershoot/KernelSU-Next.git"
 KSU_BRANCH="dev-susfs"
-KSU_COMMIT="${KSU_COMMIT:-e726c5982c40c94cc14dce82698b169341843ec6}"
+# This pin exposes KERNEL_SU_UAPI_VERSION = 7; the bundled manager must be
+# built from KSU_UPSTREAM_BASE (same UAPI) or root will refuse to start.
+KSU_COMMIT="${KSU_COMMIT:-63da0cb80ed5da28cdaa6c6c13dd0f79c832c2a3}"
 # Merge base of KSU_COMMIT with upstream KernelSU-Next `dev`. The release
 # manager APK is built at this commit, so pointing Kbuild's version base here
 # keeps the kernel-reported KSU_VERSION aligned with the bundled manager.
 # Bump together with KSU_COMMIT and KSU_MANAGER_RUN_ID in fetch-root-manager.sh.
-KSU_UPSTREAM_BASE="${KSU_UPSTREAM_BASE:-9af7088e9fde3fbc6588dc15e137d059af3e22c8}"
+KSU_UPSTREAM_BASE="${KSU_UPSTREAM_BASE:-5f62366c8d74fafea80c6911068fdc37b1cc7312}"
 # SukiSU Nova (the renamed SukiSU Ultra project) ships the SUSFS-aware kernel
 # glue on its `builtin` branch. `main` is kprobe-based and has no
 # CONFIG_KSU_SUSFS Kconfig, so it cannot be used for a SUSFS build.
@@ -38,9 +40,9 @@ NOVA_BRANCH="builtin"
 NOVA_COMMIT="${NOVA_COMMIT:-4bec532dd447e2852aa8932afa768255350c103a}"
 SUSFS_REPO="https://gitlab.com/simonpunk/susfs4ksu.git"
 SUSFS_BRANCH="gki-android13-5.15"
-SUSFS_COMMIT="${SUSFS_COMMIT:-c1d1da42b74771944207ec45aaceff9c57e84985}"
+SUSFS_COMMIT="${SUSFS_COMMIT:-c5bef918803b70f1852cdd954665cddc1d8d7c6e}"
 NOMOUNT_REPO="https://github.com/maxsteeel/nomount.git"
-NOMOUNT_COMMIT="${NOMOUNT_COMMIT:-c803cbf0ad2c2dce695cece50259c16d0a84361c}"
+NOMOUNT_COMMIT="${NOMOUNT_COMMIT:-ad478afd5f2382742e1fa1a5deef206e0fa1367d}"
 BBG_REPO="https://github.com/vc-teahouse/Baseband-guard.git"
 BBG_COMMIT="${BBG_COMMIT:-48d9fdea643bcb41d204541400e9d8656b97a54f}"
 

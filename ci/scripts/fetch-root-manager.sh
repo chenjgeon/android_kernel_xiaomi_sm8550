@@ -25,9 +25,9 @@ die()  { printf '\033[1;31m[ERROR]\033[0m %s\n' "$*" >&2; exit 1; }
 # Pins. KSU_MANAGER_RUN_ID is the upstream manager CI run built from
 # KSU_UPSTREAM_BASE in apply-patches.sh (the pershoot dev-susfs merge base).
 # Bump both together when KSU_COMMIT moves.
-KSU_MANAGER_RUN_ID="${KSU_MANAGER_RUN_ID:-45856606379}"
+KSU_MANAGER_RUN_ID="${KSU_MANAGER_RUN_ID:-52216545798}"
 KSU_MANAGER_ARTIFACT="${KSU_MANAGER_ARTIFACT:-manager}"
-KSU_MANAGER_APK_SHA256="${KSU_MANAGER_APK_SHA256:-39b7cfdcde72cfb4beeaa9ade7ee854715437de7b6c3bf784388fb675e0bbe7d}"
+KSU_MANAGER_APK_SHA256="${KSU_MANAGER_APK_SHA256:-78a95af760e0423d45cb93a767a464dfa64c56414bddc158da049ad62d782b81}"
 KSU_MANAGER_FALLBACK_URL="${KSU_MANAGER_FALLBACK_URL:-https://nightly.link/KernelSU-Next/KernelSU-Next/workflows/build-manager-ci.yml/dev/manager.zip}"
 
 NOVA_APK_URL="${NOVA_APK_URL:-https://github.com/SukiSU-Nova/SukiSU-Nova/releases/download/v3.0.0/SukiSU_Nova_v3.0.0_35000-arm64-v8a-release.apk}"
