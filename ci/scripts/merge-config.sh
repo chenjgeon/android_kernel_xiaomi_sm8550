@@ -57,6 +57,9 @@ if [ "$FEATURE_NTSYNC" = yes ]; then      FRAGMENTS+=( "$ADDITIONS/config/ntsync
 if [ "$FEATURE_NETWORKING" = yes ]; then  FRAGMENTS+=( "$ADDITIONS/config/networking.fragment" );  fi
 if [ "$FEATURE_CIFS" = yes ]; then        FRAGMENTS+=( "$ADDITIONS/config/cifs.fragment" );        fi
 if [ "$FEATURE_DROIDSPACES" = yes ]; then FRAGMENTS+=( "$ADDITIONS/config/droidspaces.fragment" ); fi
+if [ "$FEATURE_KCONFIG_EXTRAS" = yes ]; then
+  FRAGMENTS+=( "$ADDITIONS/config/kconfig-extras.fragment" )
+fi
 if [ -s "$WORKSPACE/fuse-bpf.fragment" ]; then
   FRAGMENTS+=( "$WORKSPACE/fuse-bpf.fragment" )
 fi

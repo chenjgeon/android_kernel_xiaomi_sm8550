@@ -1,0 +1,16 @@
+# Optional Kconfig additions for evaluation (off by default).
+# Enable with build-kernel.yml input `enable_kconfig_extras=true` and validate
+# on-device before promoting any option into the default profile.
+
+# BPF LSM instrumentation (requires adding ",bpf" to CONFIG_LSM at boot, e.g.
+# via lsm= in cmdline). Evaluate alongside SELinux and Baseband Guard.
+CONFIG_BPF_LSM=y
+
+# Build compressed RAM block device into the kernel for earlier swap availability
+# (gki_defconfig currently selects CONFIG_ZRAM=m).
+CONFIG_ZRAM=y
+
+# Containerized Android compatibility (WSA / Waydroid / Redroid only).
+# This conflicts with CONFIG_KSU_THRONE_TRACKER_ALWAYS_THREADED; leave disabled
+# for bare-metal vermeer builds unless testing a containerized ROM.
+# CONFIG_KSU_CONTAINER_COMPAT=y

@@ -1,0 +1,27 @@
+name: Toolchain trial (newer AOSP Clang)
+
+on:
+  workflow_dispatch:
+    inputs:
+      clang_ref:
+        description: 'AOSP Clang branch/revision to trial'
+        type: choice
+        options:
+          - android15-release/clang-r510928
+          - android15-release/clang-r487747c
+          - android16-release/clang-r530567
+        required: false
+        default: android15-release/clang-r510928
+  schedule:
+    - cron: '53 4 * * 0'
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    uses: ./.github/workflows/build-kernel.yml
+    with:
+      root_flavor: kernelsu-next
+      clang_ref: ${{ inputs.clang_ref || 'android15-release/clang-r510928' }}
+      publish_release: false

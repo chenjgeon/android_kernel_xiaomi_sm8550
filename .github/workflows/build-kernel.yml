@@ -81,6 +81,100 @@ on:
         type: boolean
         required: false
         default: false
+      enable_kconfig_extras:
+        description: 'Enable optional Kconfig evaluation fragment (BPF LSM, built-in ZRAM)'
+        type: boolean
+        required: false
+        default: false
+      clang_ref:
+        description: 'AOSP Clang branch/revision to build with'
+        type: choice
+        options:
+          - android14-release/clang-r450784e
+          - android15-release/clang-r510928
+          - android15-release/clang-r487747c
+          - android16-release/clang-r530567
+        required: false
+        default: android14-release/clang-r450784e
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        required: false
+        default: ''
+      root_flavor:
+        type: string
+        required: false
+        default: kernelsu-next
+      susfs_commit:
+        type: string
+        required: false
+        default: ''
+      ksu_commit:
+        type: string
+        required: false
+        default: ''
+      nova_commit:
+        type: string
+        required: false
+        default: ''
+      nomount_commit:
+        type: string
+        required: false
+        default: ''
+      bbg_commit:
+        type: string
+        required: false
+        default: ''
+      enable_nomount:
+        type: boolean
+        required: false
+        default: true
+      enable_baseband_guard:
+        type: boolean
+        required: false
+        default: true
+      enable_bbr:
+        type: boolean
+        required: false
+        default: true
+      enable_bpf_btf:
+        type: boolean
+        required: false
+        default: true
+      enable_ntsync:
+        type: boolean
+        required: false
+        default: true
+      enable_cifs:
+        type: boolean
+        required: false
+        default: true
+      enable_droidspaces:
+        type: boolean
+        required: false
+        default: true
+      enable_networking:
+        type: boolean
+        required: false
+        default: true
+      apply_performance:
+        type: boolean
+        required: false
+        default: false
+      enable_kconfig_extras:
+        type: boolean
+        required: false
+        default: false
+      clang_ref:
+        type: string
+        required: false
+        default: android14-release/clang-r450784e
+      publish_release:
+        description: 'Create a GitHub Release for this build'
+        type: boolean
+        required: false
+        default: false
   push:
     tags:
       - 'v*'
@@ -100,21 +194,24 @@ env:
   CI_DIR: ${{ github.workspace }}/kernel/ci
   OUT_DIR: ${{ github.workspace }}/out
   TOOLCHAIN_DIR: ${{ github.workspace }}/toolchain
-  ROOT_FLAVOR: ${{ github.event.inputs.root_flavor || 'kernelsu-next' }}
-  SUSFS_COMMIT: ${{ github.event.inputs.susfs_commit || '' }}
-  KSU_COMMIT: ${{ github.event.inputs.ksu_commit || '' }}
-  NOVA_COMMIT: ${{ github.event.inputs.nova_commit || '' }}
-  NOMOUNT_COMMIT: ${{ github.event.inputs.nomount_commit || '' }}
-  BBG_COMMIT: ${{ github.event.inputs.bbg_commit || '' }}
-  APPLY_PERFORMANCE: ${{ github.event.inputs.apply_performance || 'false' }}
-  FEATURE_NOMOUNT: ${{ github.event.inputs.enable_nomount || 'true' }}
-  FEATURE_BBG: ${{ github.event.inputs.enable_baseband_guard || 'true' }}
-  FEATURE_BBR: ${{ github.event.inputs.enable_bbr || 'true' }}
-  FEATURE_BPF_BTF: ${{ github.event.inputs.enable_bpf_btf || 'true' }}
-  FEATURE_NTSYNC: ${{ github.event.inputs.enable_ntsync || 'true' }}
-  FEATURE_CIFS: ${{ github.event.inputs.enable_cifs || 'true' }}
-  FEATURE_DROIDSPACES: ${{ github.event.inputs.enable_droidspaces || 'true' }}
-  FEATURE_NETWORKING: ${{ github.event.inputs.enable_networking || 'true' }}
+  MANAGER_DIR: ${{ github.workspace }}/manager
+  CLANG_REF: ${{ inputs.clang_ref || 'android14-release/clang-r450784e' }}
+  ROOT_FLAVOR: ${{ inputs.root_flavor || 'kernelsu-next' }}
+  SUSFS_COMMIT: ${{ inputs.susfs_commit || '' }}
+  KSU_COMMIT: ${{ inputs.ksu_commit || '' }}
+  NOVA_COMMIT: ${{ inputs.nova_commit || '' }}
+  NOMOUNT_COMMIT: ${{ inputs.nomount_commit || '' }}
+  BBG_COMMIT: ${{ inputs.bbg_commit || '' }}
+  APPLY_PERFORMANCE: ${{ format('{0}', inputs.apply_performance) || 'false' }}
+  FEATURE_NOMOUNT: ${{ format('{0}', inputs.enable_nomount) || 'true' }}
+  FEATURE_BBG: ${{ format('{0}', inputs.enable_baseband_guard) || 'true' }}
+  FEATURE_BBR: ${{ format('{0}', inputs.enable_bbr) || 'true' }}
+  FEATURE_BPF_BTF: ${{ format('{0}', inputs.enable_bpf_btf) || 'true' }}
+  FEATURE_NTSYNC: ${{ format('{0}', inputs.enable_ntsync) || 'true' }}
+  FEATURE_CIFS: ${{ format('{0}', inputs.enable_cifs) || 'true' }}
+  FEATURE_DROIDSPACES: ${{ format('{0}', inputs.enable_droidspaces) || 'true' }}
+  FEATURE_NETWORKING: ${{ format('{0}', inputs.enable_networking) || 'true' }}
+  FEATURE_KCONFIG_EXTRAS: ${{ format('{0}', inputs.enable_kconfig_extras) || 'false' }}
 
 jobs:
   build:
@@ -148,9 +245,10 @@ jobs:
               "FEATURE_KSU_SUSFS", "FEATURE_NOMOUNT", "FEATURE_BBG",
               "FEATURE_BBR", "FEATURE_BPF_BTF", "FEATURE_NTSYNC",
               "FEATURE_CIFS", "FEATURE_DROIDSPACES", "FEATURE_NETWORKING",
-              "FEATURE_PERFORMANCE",
+              "FEATURE_PERFORMANCE", "FEATURE_KCONFIG_EXTRAS",
           ]
-          data = {"root_flavor": os.environ.get("ROOT_FLAVOR", "")}
+          data = {"root_flavor": os.environ.get("ROOT_FLAVOR", ""),
+                  "clang_ref": os.environ.get("CLANG_REF", "")}
           data.update({k: os.environ.get(k) == "yes" for k in keys})
           with open(sys.argv[1], "w", encoding="utf-8") as f:
               json.dump(data, f, indent=2)
@@ -161,9 +259,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # Keep the manager APK outside the AnyKernel3 directory so it can
+          # never end up inside the flashable ZIP.
           bash "$CI_DIR/scripts/fetch-root-manager.sh" \
             --flavor "$ROOT_FLAVOR" \
-            --out "$GITHUB_WORKSPACE/release"
+            --out "$MANAGER_DIR"
+
+      - name: Verify KernelSU UAPI alignment
+        if: env.ROOT_FLAVOR == 'kernelsu-next'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 "$CI_DIR/scripts/compat/check-uapi-alignment.py" \
+            --json "$GITHUB_WORKSPACE/uapi-alignment.json"
 
       - name: Check SUSFS update availability
         id: susfs-check
@@ -190,12 +298,15 @@ jobs:
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: Download AOSP Clang 14 (r450784e)
+      - name: Download AOSP Clang (${{ env.CLANG_REF }})
         run: |
           set -euo pipefail
           mkdir -p "$TOOLCHAIN_DIR/clang"
-          AOSP_URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android14-release/clang-r450784e.tar.gz"
-          MIRROR_URL="https://github.com/ravindu644/Android-Kernel-Tutorials/releases/download/toolchains/clang-r450784e.tar.gz"
+          BRANCH="${CLANG_REF%/*}"
+          REV="${CLANG_REF##*/}"
+          AOSP_URL="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/${BRANCH}/${REV}.tar.gz"
+          # Only some revisions have a GitHub mirror; default to the AOSP URL for the rest.
+          MIRROR_URL="https://github.com/ravindu644/Android-Kernel-Tutorials/releases/download/toolchains/${REV}.tar.gz"
           download() {
             curl -fL --retry 8 --retry-delay 10 --retry-all-errors \
               --connect-timeout 30 --max-time 3600 -o "$1" "$2"
@@ -260,35 +371,63 @@ jobs:
           IMG="$OUT_DIR/arch/arm64/boot/Image.gz"
           [ -f "$IMG" ] || { echo "Image.gz missing" >&2; exit 1; }
           cp "$IMG" "$AK/Image.gz"
+          # The ZIP must contain boot files only, never the root manager APK.
+          rm -f "$AK"/*.apk
+
+          KVER="$(make -s -C "$KERNEL_DIR" kernelversion)"
+          [ -n "$KVER" ] || { echo "could not determine kernel version" >&2; exit 1; }
+          CUSTOM_TAG="${{ inputs.release_tag || github.event.inputs.release_tag || '' }}"
+          TAG="${CUSTOM_TAG}"
+          [ -n "$TAG" ] || TAG="vermeer-${GITHUB_RUN_NUMBER}-${{ steps.features.outputs.root_slug }}"
+          DESCRIPTOR="${{ steps.features.outputs.root_slug }}"
+          if [ -n "$CUSTOM_TAG" ]; then
+            DESCRIPTOR="${CUSTOM_TAG#vermeer-}"
+          fi
+          ZIPNAME="${KVER}-android13-AnyKernel3-vermeer-${DESCRIPTOR}.zip"
 
           STAGE="$GITHUB_WORKSPACE/release"
           mkdir -p "$STAGE"
-          TAG="${{ github.event.inputs.release_tag }}"
-          [ -n "$TAG" ] || TAG="vermeer-${GITHUB_RUN_NUMBER}-${{ steps.features.outputs.root_slug }}"
-          ZIPNAME="AnyKernel3-${TAG}.zip"
           ( cd "$AK" && zip -r9 "$STAGE/$ZIPNAME" . -x '*.git*' )
+          if unzip -Z1 "$STAGE/$ZIPNAME" | grep -qi '\.apk$'; then
+            echo "::error::Root manager APK found inside the flashable ZIP" >&2
+            exit 1
+          fi
 
-          # Release assets: the boot-only ZIP, the feature manifest, the SUSFS
-          # report and the matching manager APK.
+          # Release assets: the boot-only ZIP, feature/SUSFS reports and the
+          # matching manager APK as a separate file (never inside the ZIP).
           cp "$GITHUB_WORKSPACE/features.json" "$STAGE/features.json"
           if [ -f "$GITHUB_WORKSPACE/susfs-update.json" ]; then
             cp "$GITHUB_WORKSPACE/susfs-update.json" "$STAGE/susfs-update.json"
+          fi
+          if compgen -G "$MANAGER_DIR"/*.apk > /dev/null; then
+            cp -f "$MANAGER_DIR"/*.apk "$STAGE/"
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "zip=$STAGE/$ZIPNAME" >> "$GITHUB_OUTPUT"
           ls -lh "$STAGE"
 
-      - name: Upload raw artifacts
+      - name: Upload root manager APK (separate artifact)
+        if: env.ROOT_FLAVOR != 'none'
+        uses: actions/upload-artifact@v4
+        with:
+          name: root-manager-${{ steps.features.outputs.root_slug }}-${{ github.run_number }}
+          path: ${{ github.workspace }}/manager/*.apk
+          if-no-files-found: error
+
+      - name: Upload kernel ZIP and reports
         uses: actions/upload-artifact@v4
         with:
           name: vermeer-kernel-${{ github.run_number }}-${{ steps.features.outputs.root_slug }}
           path: |
-            ${{ github.workspace }}/release/*
-            ${{ github.workspace }}/susfs-update.json
+            ${{ github.workspace }}/release/*.zip
+            ${{ github.workspace }}/release/*.json
+            ${{ github.workspace }}/uapi-alignment.json
           if-no-files-found: error
 
       - name: Create GitHub Release
-        if: github.event_name != 'pull_request'
+        if: >-
+          github.event_name != 'pull_request' &&
+          (github.event_name != 'workflow_call' || inputs.publish_release == true)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.package.outputs.tag }}

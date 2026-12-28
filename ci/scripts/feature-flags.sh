@@ -65,13 +65,14 @@ FEATURE_CIFS="$(normalize_feature "${FEATURE_CIFS:-}" yes)"
 FEATURE_DROIDSPACES="$(normalize_feature "${FEATURE_DROIDSPACES:-}" yes)"
 FEATURE_NETWORKING="$(normalize_feature "${FEATURE_NETWORKING:-}" yes)"
 FEATURE_PERFORMANCE="$(normalize_feature "${FEATURE_PERFORMANCE:-}" "${APPLY_PERFORMANCE:-no}")"
+FEATURE_KCONFIG_EXTRAS="$(normalize_feature "${FEATURE_KCONFIG_EXTRAS:-}" "${ENABLE_KCONFIG_EXTRAS:-no}")"
 
 # Backwards-compatible alias used by apply-patches.sh.
 APPLY_PERFORMANCE="$FEATURE_PERFORMANCE"
 
 export ROOT_FLAVOR FEATURE_KSU_SUSFS FEATURE_NOMOUNT FEATURE_BBG FEATURE_BBR \
        FEATURE_BPF_BTF FEATURE_NTSYNC FEATURE_CIFS FEATURE_DROIDSPACES \
-       FEATURE_NETWORKING FEATURE_PERFORMANCE APPLY_PERFORMANCE
+       FEATURE_NETWORKING FEATURE_PERFORMANCE FEATURE_KCONFIG_EXTRAS APPLY_PERFORMANCE
 
 root_flavor_label() {
   case "$ROOT_FLAVOR" in
@@ -100,4 +101,5 @@ feature_summary() {
   printf 'DroidSpaces           : %s\n' "$FEATURE_DROIDSPACES"
   printf 'Networking extras     : %s\n' "$FEATURE_NETWORKING"
   printf 'Performance patches   : %s\n' "$FEATURE_PERFORMANCE"
+  printf 'Kconfig extras        : %s\n' "$FEATURE_KCONFIG_EXTRAS"
 }

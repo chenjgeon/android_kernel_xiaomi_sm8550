@@ -1,0 +1,81 @@
+name: Compat / patch dry-run gate
+
+on:
+  push:
+    branches:
+      - lineage-24.0
+  pull_request:
+    branches:
+      - lineage-24.0
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      apply_performance:
+        description: 'Also validate the optional performance patch stack'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compat-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dry-run:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        tree: [fork, parent]
+    steps:
+      - name: Checkout kernel fork (CI additions)
+        uses: actions/checkout@v4
+        with:
+          path: fork
+          fetch-depth: 1
+
+      - name: Install patch tooling
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq git patch python3 curl
+
+      - name: Prepare kernel tree
+        env:
+          TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          if [ "$TREE" = fork ]; then
+            cp -a fork kernel
+          else
+            # Catch stable-sublevel patch breakage from LineageOS parent merges
+            # (e.g. the 5.15.227 fs/stat.c vfs_getattr error check) before a
+            # full kernel build.
+            git clone --depth 1 --branch lineage-24.0 \
+              https://github.com/LineageOS/android_kernel_xiaomi_sm8550.git kernel
+            cp -a fork/ci kernel/ci
+          fi
+          git -C kernel config user.name "github-actions[bot]"
+          git -C kernel config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Dry-run apply patches (no compile)
+        env:
+          APPLY_PERFORMANCE: ${{ format('{0}', inputs.apply_performance) || 'false' }}
+        run: |
+          set -euo pipefail
+          bash kernel/ci/scripts/apply-patches.sh \
+            --kernel kernel \
+            --additions kernel/ci \
+            --workspace "$GITHUB_WORKSPACE"
+          if find kernel -name '*.rej' -print -quit | grep -q .; then
+            find kernel -name '*.rej' -print >&2
+            echo "::error::Reject files found after patch dry-run" >&2
+            exit 1
+          fi
+          echo "### Compat gate (${{ matrix.tree }})" >> "$GITHUB_STEP_SUMMARY"
+          echo "All patches applied cleanly (optional performance stack: ${APPLY_PERFORMANCE})." >> "$GITHUB_STEP_SUMMARY"

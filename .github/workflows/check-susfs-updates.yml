@@ -42,6 +42,15 @@ jobs:
         with:
           fetch-depth: 1
 
+      - name: Check all upstream pins
+        id: pins
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 ci/scripts/check-upstream-pins.py \
+            --json upstream-pins.json \
+            --github-output "$GITHUB_OUTPUT"
+
       - name: Check for SUSFS updates
         id: check
         run: |
@@ -72,6 +81,8 @@ jobs:
             if [ -n "${{ steps.check.outputs.latest_url }}" ]; then
               echo "- Commit: ${{ steps.check.outputs.latest_url }}"
             fi
+            echo ""
+            python3 ci/scripts/check-upstream-pins.py --summary
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Open or refresh pull request
@@ -175,10 +186,30 @@ jobs:
             -f "susfs_commit=${LATEST_SHA}" \
             -f "apply_performance=false"
 
+      - name: Open or refresh upstream pins issue
+        if: >-
+          steps.pins.outputs.non_susfs_update == 'true' &&
+          (github.event_name == 'schedule' || github.event.inputs.open_issue == 'true')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OUTDATED: ${{ steps.pins.outputs.outdated_components }}
+        run: |
+          set -euo pipefail
+          BODY="$(python3 ci/scripts/check-upstream-pins.py --issue-body)"
+          TITLE="Upstream feature pins behind: ${OUTDATED}"
+          NUM="$(gh issue list --state open --search 'Upstream feature pins behind in:title' --json number --jq '.[0].number // empty')"
+          if [ -n "$NUM" ]; then
+            gh issue comment "$NUM" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --body "$BODY"
+          fi
+
       - name: Upload check report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: susfs-update-report
-          path: susfs-update.json
+          path: |
+            susfs-update.json
+            upstream-pins.json
           if-no-files-found: ignore
