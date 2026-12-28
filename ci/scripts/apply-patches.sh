@@ -292,6 +292,10 @@ cp -a "$SUSFS_DIR/kernel_patches/include/linux/." "$KERNEL_ROOT/include/linux/"
 SUSFS_PATCH="$SUSFS_DIR/kernel_patches/50_add_susfs_in_gki-android13-5.15.patch"
 [ -f "$SUSFS_PATCH" ] || die "missing SUSFS patch $SUSFS_PATCH"
 cp "$SUSFS_PATCH" "$WORKSPACE/susfs-base.patch"
+# Newer 5.15.227 stable kernels check vfs_getattr()'s return value in
+# vfs_statx(); SUSFS's 5.15 patch expects stat->mnt_id right after it.
+python3 "$ADDITIONS/scripts/compat/susfs_stat_compat.py" \
+  "$KERNEL_ROOT" "$WORKSPACE/susfs-base.patch"
 apply_patch "susfs-base" "$WORKSPACE/susfs-base.patch" 1 3 yes
 
 for helper in susfs_idmap_compat.py susfs_guard_priority_helpers.py; do
